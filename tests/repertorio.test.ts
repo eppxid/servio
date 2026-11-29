@@ -1,17 +1,22 @@
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
+import { repertorioItens, repertorioLinks } from "@/db/schema-repertorio";
+import { excluirTipo } from "@/lib/tipos/nucleo";
 import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
-import { idFaixaDeezer, idFaixaSpotify, urlBusca, urlEmbed, validarLink } from "@/lib/repertorio/links";
+import { idFaixaDeezer, idFaixaSpotify, idVideoYoutube, urlBusca, urlEmbed, validarLink } from "@/lib/repertorio/links";
 import {
   copiarRepertorio,
   ErroRepertorio,
+  editarMusica,
   excluirMusica,
   incluirMusica,
   linksDoEvento,
+  linksDoFormulario,
   listarRepertorio,
   moverMusica,
   repertorioDoCard,
@@ -48,10 +53,27 @@ describe("links do repertório", () => {
     expect(urlEmbed("deezer", "https://www.deezer.com/track/9")).toBe("https://widget.deezer.com/widget/auto/track/9");
   });
 
+  it("aceita YouTube e monta o embed para watch, youtu.be e shorts", () => {
+    expect(validarLink("youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ").ok).toBe(true);
+    expect(validarLink("youtube", "https://youtu.be/dQw4w9WgXcQ").ok).toBe(true);
+    expect(validarLink("youtube", "https://music.youtube.com/watch?v=dQw4w9WgXcQ").ok).toBe(true);
+    expect(validarLink("youtube", "https://youtube.com.evil.com/watch?v=dQw4w9WgXcQ").ok).toBe(false);
+    const embed = "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ";
+    expect(urlEmbed("youtube", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10")).toBe(embed);
+    expect(urlEmbed("youtube", "https://youtu.be/dQw4w9WgXcQ?si=x")).toBe(embed);
+    expect(urlEmbed("youtube", "https://www.youtube.com/shorts/dQw4w9WgXcQ")).toBe(embed);
+    expect(urlEmbed("youtube", "https://www.youtube.com/watch?v=curto")).toBeNull();
+    expect(urlEmbed("youtube", "https://www.youtube.com/playlist?list=abc")).toBeNull();
+    expect(urlEmbed("youtube", "https://evil.com/watch?v=dQw4w9WgXcQ")).toBeNull();
+    expect(urlEmbed("youtube", "não é url")).toBeNull();
+    expect(idVideoYoutube(null)).toBeNull();
+  });
+
   it("monta a URL de busca", () => {
     expect(urlBusca("spotify", "Oceanos", "Hillsong")).toBe("https://open.spotify.com/search/Oceanos%20Hillsong");
     expect(urlBusca("deezer", "Oceanos", null)).toBe("https://www.deezer.com/search/Oceanos");
     expect(urlBusca("cifra", "Oceanos", "Hillsong")).toBe("https://www.cifraclub.com.br/?q=Oceanos+Hillsong");
+    expect(urlBusca("youtube", "Oceanos", "Hillsong")).toBe("https://www.youtube.com/results?search_query=Oceanos%20Hillsong");
   });
 });
 
@@ -127,7 +149,7 @@ describe("repertório do evento", () => {
       titulo: "Oceanos",
       artista: "Hillsong",
       tom: "D",
-      linkSpotify: "https://open.spotify.com/track/abc",
+      links: [{ provedor: "spotify", url: "https://open.spotify.com/track/abc" }],
     });
     await incluirMusica(db, admin, eventoId, ministerioId, { titulo: "Grande é o Senhor" });
     const lido = await listarRepertorio(db, escalado, eventoId, ministerioId);
@@ -139,7 +161,7 @@ describe("repertório do evento", () => {
 
   it("recusa link de domínio fora da lista ao salvar", async () => {
     await expect(
-      incluirMusica(db, lider, eventoId, ministerioId, { titulo: "Z", linkDeezer: "https://evil.com/track/1" }),
+      incluirMusica(db, lider, eventoId, ministerioId, { titulo: "Z", links: [{ provedor: "deezer", url: "https://evil.com/track/1" }] }),
     ).rejects.toBeInstanceOf(ErroRepertorio);
   });
 
@@ -165,6 +187,104 @@ describe("repertório do evento", () => {
   it("link do evento aparece só para quem tem acesso", async () => {
     expect((await linksDoEvento(db, escalado, eventoId)).map((l) => l.ministerio)).toEqual(["Louvor"]);
     expect(await linksDoEvento(db, foraDaEscala, eventoId)).toEqual([]);
+  });
+});
+
+describe("links dinâmicos do repertório", () => {
+  let ev: number;
+  const itens = async () => (await listarRepertorio(db, lider, ev, ministerioId)).itens;
+
+  beforeAll(async () => {
+    const [e] = await db
+      .insert(schema.eventos)
+      .values({ igrejaId, titulo: "Culto links", inicio: new Date("2027-03-07T22:00:00Z") })
+      .returning();
+    ev = e.id;
+    await db.insert(schema.escalas).values({ igrejaId, eventoId: ev, ministerioId, status: "rascunho" });
+  });
+
+  const SP = { provedor: "spotify", url: "https://open.spotify.com/track/abc" };
+  const YT = { provedor: "youtube", url: "https://youtu.be/dQw4w9WgXcQ" };
+  const CF = { provedor: "cifra", url: "https://www.cifraclub.com.br/a/b/" };
+
+  it("inclui com Spotify e YouTube, na ordem de exibição, e ignora linha vazia", async () => {
+    await incluirMusica(db, lider, ev, ministerioId, {
+      titulo: "Dois links",
+      links: [YT, { provedor: "deezer", url: "   " }, SP],
+    });
+    const [i] = await itens();
+    expect(i.links.map((l) => l.provedor)).toEqual(["spotify", "youtube"]);
+  });
+
+  it("recusa provedor repetido, provedor desconhecido e URL de outro domínio sem gravar nada", async () => {
+    const antes = (await itens()).length;
+    await expect(
+      incluirMusica(db, lider, ev, ministerioId, {
+        titulo: "R",
+        links: [SP, { provedor: "spotify", url: "https://open.spotify.com/track/x" }],
+      }),
+    ).rejects.toThrow("Só um link do Spotify por música");
+    await expect(
+      incluirMusica(db, lider, ev, ministerioId, { titulo: "R", links: [{ provedor: "tidal", url: "https://tidal.com/x" }] }),
+    ).rejects.toThrow("Links inválidos");
+    await expect(
+      incluirMusica(db, lider, ev, ministerioId, {
+        titulo: "R",
+        links: [{ provedor: "youtube", url: "https://evil.com/watch?v=dQw4w9WgXcQ" }],
+      }),
+    ).rejects.toBeInstanceOf(ErroRepertorio);
+    expect(await itens()).toHaveLength(antes);
+  });
+
+  it("campos do formulário com tamanhos diferentes = Links inválidos", () => {
+    expect(() => linksDoFormulario(["spotify", "youtube"], ["https://x"])).toThrow("Links inválidos");
+    expect(linksDoFormulario(["spotify"], ["u"])).toEqual([{ provedor: "spotify", url: "u" }]);
+  });
+
+  it("editar troca os links; erro de validação não apaga os antigos", async () => {
+    const [i] = await itens();
+    await expect(
+      editarMusica(db, lider, ev, ministerioId, i.id, { titulo: "Dois links", links: [{ provedor: "deezer", url: "https://evil.com" }] }),
+    ).rejects.toBeInstanceOf(ErroRepertorio);
+    expect((await itens())[0].links).toHaveLength(2);
+    await editarMusica(db, lider, ev, ministerioId, i.id, { titulo: "Dois links", links: [CF] });
+    expect((await itens())[0].links.map((l) => l.provedor)).toEqual(["cifra"]);
+  });
+
+  it("copiar repertório copia os links", async () => {
+    const [i] = await itens();
+    await editarMusica(db, lider, ev, ministerioId, i.id, { titulo: "Dois links", links: [SP, YT] });
+    const [e2] = await db
+      .insert(schema.eventos)
+      .values({ igrejaId, titulo: "Destino", inicio: new Date("2027-03-14T22:00:00Z") })
+      .returning();
+    await db.insert(schema.escalas).values({ igrejaId, eventoId: e2.id, ministerioId, status: "rascunho" });
+    await copiarRepertorio(db, lider, e2.id, ministerioId, ev);
+    const copia = await listarRepertorio(db, lider, e2.id, ministerioId);
+    expect(copia.itens[0].links.map((l) => [l.provedor, l.url])).toEqual([
+      ["spotify", SP.url],
+      ["youtube", YT.url],
+    ]);
+  });
+
+  it("o banco recusa dois links do mesmo provedor na mesma música", async () => {
+    const [i] = await itens();
+    await expect(
+      db.insert(repertorioLinks).values({ igrejaId, itemId: i.id, provedor: "spotify", url: SP.url, ordem: 9 }),
+    ).rejects.toThrow();
+  });
+
+  it("apagar o tipo de culto com repertório não falha por FK", async () => {
+    const [tipo] = await db.insert(schema.recorrencias).values({ igrejaId, diaSemana: 1, horaInicio: "19:00" }).returning();
+    const [e] = await db
+      .insert(schema.eventos)
+      .values({ igrejaId, titulo: "Culto do tipo", inicio: new Date("2099-01-05T22:00:00Z"), recorrenciaId: tipo.id })
+      .returning();
+    await db.insert(schema.escalas).values({ igrejaId, eventoId: e.id, ministerioId, status: "rascunho" });
+    await incluirMusica(db, lider, e.id, ministerioId, { titulo: "Some junto", links: [SP] });
+    await excluirTipo(db, admin, tipo.id);
+    const sobra = await db.select().from(repertorioItens).where(eq(repertorioItens.titulo, "Some junto"));
+    expect(sobra).toEqual([]);
   });
 });
 
