@@ -79,3 +79,27 @@ describe("publicarMes", () => {
     await expect(publicarMes(db, outro, midia, "2099-03")).rejects.toBeInstanceOf(ErroAcesso);
   });
 });
+
+describe("dadosEscalar com filtro de ministérios", () => {
+  it("admin líder do Louvor: pedido fora do filtro cai no Louvor; com todos aceita a Mídia; não admin ignora todos", async () => {
+    const [louvor] = await db.insert(schema.ministerios).values({ igrejaId, nome: "Louvor" }).returning();
+    const [u] = await db
+      .insert(schema.usuarios)
+      .values({ igrejaId, nome: "admin", email: "admin@x.com", senhaHash: "x", papelGlobal: "admin" })
+      .returning();
+    const admin = { id: u.id, igrejaId, papelGlobal: "admin" } as Ator;
+    await db.insert(schema.membrosMinisterio).values({ igrejaId, usuarioId: admin.id, ministerioId: louvor.id, papel: "lider", status: "aprovado" });
+
+    const filtrado = await dadosEscalar(db, admin, "2099-03", midia);
+    expect(filtrado.ministerios.map((m) => m.nome)).toEqual(["Louvor"]);
+    expect(filtrado.ministerioId).toBe(louvor.id);
+    expect(filtrado.lideraAlgo).toBe(true);
+
+    const todos = await dadosEscalar(db, admin, "2099-03", midia, true);
+    expect(todos.ministerios.map((m) => m.nome)).toEqual(["Louvor", "Mídia"]);
+    expect(todos.ministerioId).toBe(midia);
+
+    const naoAdmin = await dadosEscalar(db, lider, "2099-03", undefined, true);
+    expect(naoAdmin.ministerios.map((m) => m.nome)).toEqual(["Mídia"]);
+  });
+});

@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import * as t from "@/db/schema";
 import { temPapel, type AnyDb } from "@/lib/auth-core";
-import { limitesDoMes, ministeriosDoLider } from "@/lib/escala/nucleo";
+import { limitesDoMes, ministeriosDaEscala } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 import { notificar } from "@/lib/notificar";
 import { dataLocal } from "@/lib/recorrencia";
@@ -25,14 +25,25 @@ export interface DadosEscalar {
   cultos: CultoComVaga[];
   /** Escalas em rascunho com ao menos uma pessoa: o que "Publicar mês" publica. */
   rascunhos: number;
+  /** Admin que lidera algo: a tela oferece "Ver todos os ministérios". */
+  lideraAlgo: boolean;
 }
 
-/** Cultos do mês do ministério escolhido (o primeiro que o ator lidera, se nenhum vier) e o que falta publicar. */
-export async function dadosEscalar(db: AnyDb, ator: Ator, mes: string, ministerioPedido?: number): Promise<DadosEscalar> {
-  const ministerios = await ministeriosDoLider(db, ator);
+/**
+ * Cultos do mês do ministério escolhido (o primeiro da lista, se nenhum vier ou se o pedido está fora do
+ * filtro) e o que falta publicar. O admin que lidera algo vê só os dele, a não ser que passe `todos`.
+ */
+export async function dadosEscalar(
+  db: AnyDb,
+  ator: Ator,
+  mes: string,
+  ministerioPedido?: number,
+  todos = false,
+): Promise<DadosEscalar> {
+  const { ministerios, lideraAlgo } = await ministeriosDaEscala(db, ator, todos);
   const ministerioId = ministerios.find((m) => m.id === ministerioPedido)?.id ?? ministerios[0]?.id ?? null;
-  if (ministerioId === null) return { ministerios: [], ministerioId, cultos: [], rascunhos: 0 };
-  const eventos = await preenchimentoDoMes(db, ator, mes);
+  if (ministerioId === null) return { ministerios: [], ministerioId, cultos: [], rascunhos: 0, lideraAlgo };
+  const eventos = await preenchimentoDoMes(db, ator, mes, todos);
   const cultos: CultoComVaga[] = [];
   for (const e of eventos) {
     const m = e.ministerios.find((x) => x.ministerioId === ministerioId);
@@ -48,7 +59,7 @@ export async function dadosEscalar(db: AnyDb, ator: Ator, mes: string, ministeri
     });
   }
   const paraPublicar = await rascunhosDoMes(db, ator, ministerioId, mes);
-  return { ministerios: ministerios.map((m) => ({ id: m.id, nome: m.nome })), ministerioId, cultos, rascunhos: paraPublicar.length };
+  return { ministerios: ministerios.map((m) => ({ id: m.id, nome: m.nome })), ministerioId, cultos, rascunhos: paraPublicar.length, lideraAlgo };
 }
 
 /** Escalas em rascunho do mês, de cultos futuros, com ao menos uma pessoa que não recusou. */

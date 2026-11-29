@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray, lt, max, ne, sql } from "drizzle-orm";
 import * as t from "@/db/schema";
 import { repertorioItens } from "@/db/schema-repertorio";
-import { temPapel, type AnyDb } from "@/lib/auth-core";
+import { type AnyDb } from "@/lib/auth-core";
+import { ministeriosLiderados } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 import { validarLink } from "./links";
 
@@ -20,47 +21,58 @@ export interface DadosMusica {
 export interface Acesso {
   escalaId: number;
   lider: boolean;
+  /** O ator lidera (de fato) algum ministério com escala no evento: a volta é para a tela do culto. */
+  liderNoEvento: boolean;
 }
 
-/** Líder do ministério/admin edita; escalado no evento só lê; qualquer outro = ErroAcesso (403). */
-export async function exigirAcessoRepertorio(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number): Promise<Acesso> {
-  const [escala] = await db
-    .select({ id: t.escalas.id })
+/**
+ * Acesso do ator aos repertórios de um evento, calculado uma vez (sem consulta por ministério).
+ * Chave = ministério com escala no evento. Edita: admin ou líder do ministério. Lê: quem edita; líder de
+ * fato de qualquer ministério **dele** com escala no evento, em qualquer status (o líder prepara slides e
+ * escala antes de publicar — diferente do chat, que exige escala publicada); ou escalado em escala publicada.
+ */
+async function acessosDoEvento(db: AnyDb, ator: Ator, eventoId: number) {
+  const acessos = new Map<number, Acesso>();
+  const escalas = await db
+    .select({ id: t.escalas.id, ministerioId: t.escalas.ministerioId, status: t.escalas.status })
     .from(t.escalas)
-    .where(
-      and(
-        eq(t.escalas.igrejaId, ator.igrejaId),
-        eq(t.escalas.eventoId, eventoId),
-        eq(t.escalas.ministerioId, ministerioId),
-      ),
-    )
-    .limit(1);
-  if (!escala) throw new ErroAcesso();
-  if (await temPapel(db, ator, "lider", ministerioId)) return { escalaId: escala.id, lider: true };
+    .where(and(eq(t.escalas.igrejaId, ator.igrejaId), eq(t.escalas.eventoId, eventoId)));
+  if (escalas.length === 0) return acessos;
 
-  const publicadas = await db
-    .select({ id: t.escalas.id })
-    .from(t.escalas)
-    .where(
-      and(eq(t.escalas.igrejaId, ator.igrejaId), eq(t.escalas.eventoId, eventoId), eq(t.escalas.status, "publicada")),
-    );
-  if (publicadas.length === 0) throw new ErroAcesso();
-  const [escalado] = await db
-    .select({ id: t.escalaItens.id })
-    .from(t.escalaItens)
-    .where(
-      and(
-        eq(t.escalaItens.igrejaId, ator.igrejaId),
-        eq(t.escalaItens.usuarioId, ator.id),
-        inArray(
-          t.escalaItens.escalaId,
-          publicadas.map((e) => e.id),
-        ),
-      ),
-    )
-    .limit(1);
-  if (!escalado) throw new ErroAcesso();
-  return { escalaId: escala.id, lider: false };
+  const admin = ator.papelGlobal === "admin";
+  const liderados = new Set((await ministeriosLiderados(db, ator)).map((m) => m.id));
+  const edita = (ministerioId: number) => admin || liderados.has(ministerioId);
+  const liderNoEvento = escalas.some((e) => liderados.has(e.ministerioId));
+  let le = liderNoEvento;
+  if (!le && !admin) {
+    const publicadas = escalas.filter((e) => e.status === "publicada").map((e) => e.id);
+    if (publicadas.length > 0) {
+      const [escalado] = await db
+        .select({ id: t.escalaItens.id })
+        .from(t.escalaItens)
+        .where(
+          and(
+            eq(t.escalaItens.igrejaId, ator.igrejaId),
+            eq(t.escalaItens.usuarioId, ator.id),
+            inArray(t.escalaItens.escalaId, publicadas),
+          ),
+        )
+        .limit(1);
+      le = Boolean(escalado);
+    }
+  }
+  for (const e of escalas) {
+    const lider = edita(e.ministerioId);
+    if (lider || le) acessos.set(e.ministerioId, { escalaId: e.id, lider, liderNoEvento });
+  }
+  return acessos;
+}
+
+/** Líder do ministério/admin edita; quem tem acesso ao culto (ver `acessosDoEvento`) só lê; outro = ErroAcesso (403). */
+export async function exigirAcessoRepertorio(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number): Promise<Acesso> {
+  const acesso = (await acessosDoEvento(db, ator, eventoId)).get(ministerioId);
+  if (!acesso) throw new ErroAcesso();
+  return acesso;
 }
 
 export async function listarRepertorio(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number) {
@@ -271,10 +283,10 @@ export async function linksDeRepertorio(db: AnyDb, ator: Ator, escalaIds: number
     .from(t.escalas)
     .where(and(eq(t.escalas.igrejaId, ator.igrejaId), inArray(t.escalas.id, escalaIds)));
   const contagem = await contagemPorEscala(db, ator.igrejaId, escalaIds);
-  const lideres = new Map<number, boolean>();
+  const admin = ator.papelGlobal === "admin";
+  const liderados = new Set((await ministeriosLiderados(db, ator)).map((m) => m.id));
   for (const e of escalas) {
-    if (!lideres.has(e.ministerioId)) lideres.set(e.ministerioId, await temPapel(db, ator, "lider", e.ministerioId));
-    const lider = lideres.get(e.ministerioId)!;
+    const lider = admin || liderados.has(e.ministerioId);
     const musicas = contagem.get(e.id) ?? 0;
     if (lider || musicas > 0) mapa.set(e.id, { eventoId: e.eventoId, ministerioId: e.ministerioId, musicas, lider });
   }
@@ -295,23 +307,76 @@ export function textoRepertorio(
 
 export const linkWhatsAppTexto = (texto: string) => `https://wa.me/?text=${encodeURIComponent(texto)}`;
 
-/** Links de repertório do evento (um por ministério, com o nome dele). */
+/**
+ * Repertórios do evento que o ator pode ver e que têm música ou que ele edita (um por ministério).
+ * O acesso é calculado uma vez para o evento.
+ */
 export async function linksDoEvento(db: AnyDb, ator: Ator, eventoId: number) {
+  const acessos = await acessosDoEvento(db, ator, eventoId);
+  if (acessos.size === 0) return [];
   const escalas = await db
     .select({ id: t.escalas.id, ministerioId: t.escalas.ministerioId, ministerio: t.ministerios.nome })
     .from(t.escalas)
     .innerJoin(t.ministerios, eq(t.ministerios.id, t.escalas.ministerioId))
     .where(and(eq(t.escalas.igrejaId, ator.igrejaId), eq(t.escalas.eventoId, eventoId)))
     .orderBy(asc(t.ministerios.nome));
-  const links = await linksDeRepertorio(db, ator, escalas.map((e) => e.id));
-  const visiveis = [];
-  for (const e of escalas.filter((x) => links.has(x.id))) {
-    try {
-      await exigirAcessoRepertorio(db, ator, eventoId, e.ministerioId);
-      visiveis.push({ ministerioId: e.ministerioId, ministerio: e.ministerio });
-    } catch (erro) {
-      if (!(erro instanceof ErroAcesso)) throw erro;
+  const contagem = await contagemPorEscala(db, ator.igrejaId, escalas.map((e) => e.id));
+  return escalas.flatMap((e) => {
+    const acesso = acessos.get(e.ministerioId);
+    const musicas = contagem.get(e.id) ?? 0;
+    return acesso && (acesso.lider || musicas > 0)
+      ? [{ ministerioId: e.ministerioId, ministerio: e.ministerio, musicas, lider: acesso.lider }]
+      : [];
+  });
+}
+
+/**
+ * Link de repertório do card da agenda, por escala do voluntário. Escala com música = a dela. Sem música =
+ * o primeiro repertório com música de outra escala **publicada** do mesmo evento (por nome do ministério);
+ * senão o da própria escala se o ator a lidera. Uma consulta a mais para todos os eventos.
+ */
+export async function repertorioDoCard(db: AnyDb, ator: Ator, escalaIds: number[]) {
+  const proprios = await linksDeRepertorio(db, ator, escalaIds);
+  const card = new Map<number, { eventoId: number; ministerioId: number; ministerio: string; musicas: number }>();
+  if (escalaIds.length === 0) return card;
+
+  const minhas = await db
+    .select({ id: t.escalas.id, eventoId: t.escalas.eventoId, ministerioId: t.escalas.ministerioId, ministerio: t.ministerios.nome })
+    .from(t.escalas)
+    .innerJoin(t.ministerios, eq(t.ministerios.id, t.escalas.ministerioId))
+    .where(and(eq(t.escalas.igrejaId, ator.igrejaId), inArray(t.escalas.id, escalaIds)));
+  const semMusica = minhas.filter((e) => (proprios.get(e.id)?.musicas ?? 0) === 0);
+  const outras = semMusica.length
+    ? await db
+        .select({
+          eventoId: t.escalas.eventoId,
+          ministerioId: t.escalas.ministerioId,
+          ministerio: t.ministerios.nome,
+          musicas: sql<number>`count(${repertorioItens.id})::int`,
+        })
+        .from(t.escalas)
+        .innerJoin(t.ministerios, eq(t.ministerios.id, t.escalas.ministerioId))
+        .innerJoin(repertorioItens, eq(repertorioItens.escalaId, t.escalas.id))
+        .where(
+          and(
+            eq(t.escalas.igrejaId, ator.igrejaId),
+            eq(t.escalas.status, "publicada"),
+            inArray(t.escalas.eventoId, [...new Set(semMusica.map((e) => e.eventoId))]),
+          ),
+        )
+        .groupBy(t.escalas.eventoId, t.escalas.ministerioId, t.ministerios.nome)
+        .orderBy(asc(t.ministerios.nome))
+    : [];
+
+  for (const e of minhas) {
+    const proprio = proprios.get(e.id);
+    if (proprio && proprio.musicas > 0) {
+      card.set(e.id, { eventoId: e.eventoId, ministerioId: e.ministerioId, ministerio: e.ministerio, musicas: proprio.musicas });
+      continue;
     }
+    const outro = outras.find((o) => o.eventoId === e.eventoId && o.ministerioId !== e.ministerioId);
+    if (outro) card.set(e.id, { eventoId: outro.eventoId, ministerioId: outro.ministerioId, ministerio: outro.ministerio, musicas: outro.musicas });
+    else if (proprio) card.set(e.id, { eventoId: e.eventoId, ministerioId: e.ministerioId, ministerio: e.ministerio, musicas: 0 });
   }
-  return visiveis;
+  return card;
 }

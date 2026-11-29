@@ -8,7 +8,7 @@ import type { AnyDb } from "@/lib/auth-core";
 import { exigirUsuarioSemTroca } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
 import { tokenAgendaAtual } from "@/lib/trocas/ics";
-import { linksDeRepertorio } from "@/lib/repertorio/nucleo";
+import { repertorioDoCard } from "@/lib/repertorio/nucleo";
 import { agendaDoUsuario, listarSubstitutos, trocasParaMim } from "@/lib/trocas/nucleo";
 import { gerarLinkCalendario, responderTrocaAcao, revogarLinkCalendario } from "./acoes";
 import { Cabecalho } from "@/components/Cabecalho";
@@ -37,7 +37,7 @@ export default async function Agenda({
     trocasParaMim(banco, ator),
     tokenAgendaAtual(banco, ator),
   ]);
-  const repertorios = await linksDeRepertorio(banco, ator, itens.map((i) => i.escalaId));
+  const repertorios = await repertorioDoCard(banco, ator, itens.map((i) => i.escalaId));
   const substitutos = new Map(
     await Promise.all(
       itens.filter((i) => !i.troca && i.status !== "recusado").map(async (i) => [i.itemId, await listarSubstitutos(banco, ator, i.itemId)] as const),
@@ -76,6 +76,7 @@ export default async function Agenda({
       dentroDe48h: i.evento.inicio.getTime() - Date.now() < 48 * 60 * 60 * 1000,
       colegas: i.colegas.map((c) => `${c.nome} (${c.funcao})`),
       repertorio: r ? `/escalas/${r.eventoId}/${r.ministerioId}/repertorio` : null,
+      repertorioDe: r && r.ministerio !== i.ministerio ? r.ministerio : null,
       musicas: r?.musicas ?? 0,
       chat: `/chat/${i.evento.id}`,
       troca: i.troca ? (i.troca.status as "aberta" | "aceita") : null,

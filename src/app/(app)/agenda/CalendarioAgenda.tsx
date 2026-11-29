@@ -22,6 +22,8 @@ export interface EscalaDoDia {
   dentroDe48h: boolean;
   colegas: string[];
   repertorio: string | null;
+  /** Ministério dono do repertório, quando não é o da própria escala. */
+  repertorioDe: string | null;
   musicas: number;
   chat: string;
   troca: "aberta" | "aceita" | null;
@@ -192,7 +194,7 @@ export function CalendarioAgenda({
             )}
             {e.repertorio ? (
               <Link href={e.repertorio} className="link block text-sm">
-                Repertório{e.musicas > 0 ? ` (${e.musicas} ${e.musicas === 1 ? "música" : "músicas"})` : ""}
+                Repertório{e.repertorioDe ? ` · ${e.repertorioDe}` : ""}{e.musicas > 0 ? ` (${e.musicas} ${e.musicas === 1 ? "música" : "músicas"})` : ""}
               </Link>
             ) : (
               <p className="text-sm text-muted">Repertório ainda vazio</p>

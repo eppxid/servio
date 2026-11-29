@@ -4,10 +4,12 @@ import { formatInTimeZone } from "date-fns-tz";
 import { IconeApp, type NomeIcone } from "@/components/app/icones";
 import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
+import { querTodos } from "@/lib/escala/nucleo";
 import { versoesDeFoto } from "@/lib/foto/nucleo";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
+import { linksDoEvento } from "@/lib/repertorio/nucleo";
 import { EditorModelo } from "../../tipos/[recorrenciaId]/EditorModelo";
 import {
   aprovarEEscalarAcao,
@@ -48,14 +50,16 @@ export default async function Culto({
   searchParams,
 }: {
   params: Promise<{ eventoId: string }>;
-  searchParams: Promise<{ tipoSemVagas?: string }>;
+  searchParams: Promise<{ tipoSemVagas?: string; todos?: string | string[] }>;
 }) {
   const ator = await exigirUsuarioSemTroca();
   const eventoId = idSeguro((await params).eventoId);
   const banco = db() as unknown as AnyDb;
+  const { tipoSemVagas: pedidoTipo, todos: pedidoTodos } = await searchParams;
+  const todos = querTodos(pedidoTodos, ator);
   let d;
   try {
-    d = await dadosCulto(banco, ator, eventoId);
+    d = await dadosCulto(banco, ator, eventoId, todos);
   } catch (erro) {
     if (erro instanceof ErroAcesso) notFound();
     throw erro;
@@ -67,7 +71,7 @@ export default async function Culto({
   const semVagas = d.ministerios.filter((m) => m.funcoes.length === 0);
   const tipos = semVagas.length > 0 ? await tiposDeCulto(banco, ator) : [];
   const soma = await somaVagasPorTipo(banco, ator, semVagas.map((m) => m.id));
-  const pedidoSemVagas = idSeguro((await searchParams).tipoSemVagas);
+  const pedidoSemVagas = idSeguro(pedidoTipo);
   const tipoSemVagas = tipos.find((x) => x.id === pedidoSemVagas);
   const horaInicio = formatInTimeZone(d.evento.inicio, FUSO, "HH:mm");
   const quando = `${formatInTimeZone(d.evento.inicio, FUSO, "dd/MM")} · ${horaInicio}${
@@ -80,13 +84,18 @@ export default async function Culto({
   const vagas = comVagas.flatMap((m) => m.funcoes.flatMap((f) => f.vagas));
   const preenchidas = vagas.filter((v) => v.usuarioId !== null && v.status !== "recusado").length;
   const fixo = comVagas.length === 1;
+  const meusIds = new Set(d.ministerios.map((m) => m.id));
+  // Repertório é compartilhado no culto: entram os que têm música e os dos ministérios mostrados.
+  const repertorios = (await linksDoEvento(banco, ator, d.evento.id)).filter(
+    (l) => l.musicas > 0 || meusIds.has(l.ministerioId),
+  );
   const reservaCta = fixo && comVagas[0].status !== "publicada";
 
   return (
     <div className={`tela ${reservaCta ? s.reserva : ""}`}>
       <header className={s.topo}>
         <Link
-          href={`/lider/cultos?mes=${formatInTimeZone(d.evento.inicio, FUSO, "yyyy-MM")}`}
+          href={`/lider/cultos?mes=${formatInTimeZone(d.evento.inicio, FUSO, "yyyy-MM")}${todos ? "&todos=1" : ""}`}
           className={s.voltar}
           aria-label="Voltar para os cultos"
         >
@@ -98,6 +107,14 @@ export default async function Culto({
           </small>
           <h1>{dia}</h1>
         </div>
+        {ator.papelGlobal === "admin" && d.lideraAlgo && (
+          <Link
+            href={todos ? `/lider/cultos/${d.evento.id}` : `/lider/cultos/${d.evento.id}?todos=1`}
+            className="tbtn tbtn--soft"
+          >
+            {todos ? "Só os meus" : "Ver todos os ministérios"}
+          </Link>
+        )}
         {vagas.length > 0 && (
           <span
             className={`vg ${s.selo} ${preenchidas === vagas.length ? "vg--ok" : "vg--falta"}`}
@@ -150,12 +167,12 @@ export default async function Culto({
 
       <nav aria-label="Atalhos do culto" className={s.atalhos}>
         <Atalho href={`/chat/${d.evento.id}`} icone="escalas" texto="Chat do culto" />
-        {comVagas.map((m) => (
+        {repertorios.map((r) => (
           <Atalho
-            key={m.id}
-            href={`/escalas/${d.evento.id}/${m.id}/repertorio`}
+            key={r.ministerioId}
+            href={`/escalas/${d.evento.id}/${r.ministerioId}/repertorio`}
             icone="agenda"
-            texto={comVagas.length > 1 ? `Repertório · ${m.nome}` : "Repertório"}
+            texto={repertorios.length > 1 ? `Repertório · ${r.ministerio}` : "Repertório"}
           />
         ))}
         {ator.papelGlobal === "admin" && <Atalho href={`/eventos/${d.evento.id}`} icone="escalar" texto="Editar culto" />}
@@ -175,6 +192,7 @@ export default async function Culto({
           {tipos.length > 0 ? (
             <form action={copiarVagasAcao} className="vazio__acoes" style={{ flexWrap: "wrap" }}>
               <input type="hidden" name="evento" value={d.evento.id} />
+              {todos && <input type="hidden" name="todos" value="1" />}
               <label>
                 <span className="sr-only">Copiar vagas de</span>
                 <select name="tipo" defaultValue={d.evento.recorrenciaId ?? tipos[0].id} className="campo">

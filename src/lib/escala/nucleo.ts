@@ -15,15 +15,8 @@ export type Bloqueio = "indisponivel" | "conflito" | null;
 
 type Evento = typeof t.eventos.$inferSelect;
 
-/** Ministérios (não arquivados) que o ator lidera; admin vê todos da igreja. */
-export async function ministeriosDoLider(db: AnyDb, ator: Ator) {
-  if (ator.papelGlobal === "admin") {
-    return db
-      .select({ id: t.ministerios.id, nome: t.ministerios.nome })
-      .from(t.ministerios)
-      .where(and(eq(t.ministerios.igrejaId, ator.igrejaId), isNull(t.ministerios.arquivadoEm)))
-      .orderBy(asc(t.ministerios.nome));
-  }
+/** Única fonte de "lidera": vínculo de líder aprovado em ministério não arquivado. */
+export function ministeriosLiderados(db: AnyDb, ator: Ator) {
   return db
     .select({ id: t.ministerios.id, nome: t.ministerios.nome })
     .from(t.membrosMinisterio)
@@ -38,6 +31,39 @@ export async function ministeriosDoLider(db: AnyDb, ator: Ator) {
       ),
     )
     .orderBy(asc(t.ministerios.nome));
+}
+
+/** Ministérios (não arquivados) que o ator lidera; admin vê todos da igreja. */
+export async function ministeriosDoLider(db: AnyDb, ator: Ator) {
+  if (ator.papelGlobal === "admin") {
+    return db
+      .select({ id: t.ministerios.id, nome: t.ministerios.nome })
+      .from(t.ministerios)
+      .where(and(eq(t.ministerios.igrejaId, ator.igrejaId), isNull(t.ministerios.arquivadoEm)))
+      .orderBy(asc(t.ministerios.nome));
+  }
+  return ministeriosLiderados(db, ator);
+}
+
+/** `?todos=1` vale só como o texto exato "1" e só para admin; qualquer outro valor é ignorado. */
+export function querTodos(valor: string | string[] | undefined, ator: Ator) {
+  return ator.papelGlobal === "admin" && valor === "1";
+}
+
+/**
+ * Ministérios que a tela de distribuição mostra. Não admin: os que lidera. Admin: só os que lidera, a
+ * não ser que peça `todos` ou não lidere nenhum. `lideraAlgo` diz se a chave "Ver todos" faz sentido;
+ * `filtrado` = admin que lidera algo e está vendo só os dele.
+ */
+export async function ministeriosDaEscala(db: AnyDb, ator: Ator, todos = false) {
+  if (ator.papelGlobal !== "admin") {
+    return { ministerios: await ministeriosLiderados(db, ator), filtrado: false, lideraAlgo: false };
+  }
+  const meus = await ministeriosLiderados(db, ator);
+  if (todos || meus.length === 0) {
+    return { ministerios: await ministeriosDoLider(db, ator), filtrado: false, lideraAlgo: meus.length > 0 };
+  }
+  return { ministerios: meus, filtrado: true, lideraAlgo: true };
 }
 
 async function exigirLider(db: AnyDb, ator: Ator, ministerioId: number) {
