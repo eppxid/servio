@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, lt, max, ne, sql } from "drizzle-orm";
 import * as t from "@/db/schema";
 import { repertorioItens } from "@/db/schema-repertorio";
-import { temPapel, type AnyDb } from "@/lib/auth-core";
+import { type AnyDb } from "@/lib/auth-core";
 import { ministeriosLiderados } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 import { validarLink } from "./links";
@@ -283,10 +283,10 @@ export async function linksDeRepertorio(db: AnyDb, ator: Ator, escalaIds: number
     .from(t.escalas)
     .where(and(eq(t.escalas.igrejaId, ator.igrejaId), inArray(t.escalas.id, escalaIds)));
   const contagem = await contagemPorEscala(db, ator.igrejaId, escalaIds);
-  const lideres = new Map<number, boolean>();
+  const admin = ator.papelGlobal === "admin";
+  const liderados = new Set((await ministeriosLiderados(db, ator)).map((m) => m.id));
   for (const e of escalas) {
-    if (!lideres.has(e.ministerioId)) lideres.set(e.ministerioId, await temPapel(db, ator, "lider", e.ministerioId));
-    const lider = lideres.get(e.ministerioId)!;
+    const lider = admin || liderados.has(e.ministerioId);
     const musicas = contagem.get(e.id) ?? 0;
     if (lider || musicas > 0) mapa.set(e.id, { eventoId: e.eventoId, ministerioId: e.ministerioId, musicas, lider });
   }

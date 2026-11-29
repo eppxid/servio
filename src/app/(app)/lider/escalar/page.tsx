@@ -26,7 +26,7 @@ export default async function Escalar({ searchParams }: { searchParams: Promise<
   const link = (mesAlvo: string, ministerioId: number | null, comTodos = todos) =>
     `/lider/escalar?mes=${mesAlvo}${ministerioId ? `&ministerio=${ministerioId}` : ""}${comTodos ? "&todos=1" : ""}`;
   const chave = ator.papelGlobal === "admin" && d.lideraAlgo && (
-    <Link href={link(mes, d.ministerioId, !todos)} className="tbtn tbtn--soft">
+    <Link href={link(mes, idSeguro(m) || d.ministerioId, !todos)} className="tbtn tbtn--soft">
       {todos ? "Só os meus" : "Ver todos os ministérios"}
     </Link>
   );

@@ -64,7 +64,10 @@ test("admin líder só do Louvor vê só o Louvor; Ver todos mostra a Mídia; o 
   await admin.goto(`/lider/cultos/${eventoId}`);
   await expect(admin.getByRole("heading", { name: "Louvor Solo" }).first()).toBeVisible();
   await expect(admin.getByRole("heading", { name: "Midia Solo" })).toHaveCount(0);
-  await expect(admin.getByRole("link", { name: "Repertório", exact: true })).toBeVisible();
+  await expect(admin.getByRole("link", { name: "Repertório", exact: true })).toHaveAttribute(
+    "href",
+    `/escalas/${eventoId}/${midia.id}/repertorio`,
+  );
   await expect(admin.getByRole("link", { name: "Só os meus" })).toHaveCount(0);
   await admin.getByRole("link", { name: "Ver todos os ministérios" }).click();
   await expect(admin.getByRole("heading", { name: "Midia Solo" }).first()).toBeVisible();
