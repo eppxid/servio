@@ -1,9 +1,17 @@
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, ne } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import * as t from "@/db/schema";
 import { temPapel, type AnyDb } from "@/lib/auth-core";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
-import { FUSO, dataLocal } from "@/lib/recorrencia";
+import {
+  DIAS_A_GERAR,
+  FUSO,
+  dataLocal,
+  gerarOcorrencias,
+  inicioDaSemana,
+  type RegraRecorrencia,
+} from "@/lib/recorrencia";
+import { criarVagasDosEventos } from "@/lib/vagas/nucleo";
 
 export const NOME_TIPO_MAX = 60;
 
@@ -11,6 +19,31 @@ const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 
 type Tx = Parameters<Parameters<AnyDb["transaction"]>[0]>[0];
+
+/** Insere as ocorrências da regra nas semanas (domingo a sábado) em que o tipo ainda não tem culto. */
+export async function inserirOcorrencias(
+  tx: Tx | AnyDb,
+  igrejaId: number,
+  recorrenciaId: number,
+  titulo: string,
+  regra: RegraRecorrencia,
+  de: Date,
+) {
+  const ate = new Date(de.getTime() + DIAS_A_GERAR * 24 * 60 * 60 * 1000);
+  const existentes = await tx
+    .select({ inicio: t.eventos.inicio })
+    .from(t.eventos)
+    .where(and(eq(t.eventos.igrejaId, igrejaId), eq(t.eventos.recorrenciaId, recorrenciaId)));
+  const semana = (inicio: Date) => inicioDaSemana(dataLocal(inicio));
+  const ocupadas = new Set(existentes.map((e) => semana(e.inicio)));
+  const novas = gerarOcorrencias(regra, de, ate).filter((o) => !ocupadas.has(semana(o.inicio)));
+  if (novas.length === 0) return;
+  const criados = await tx
+    .insert(t.eventos)
+    .values(novas.map((o) => ({ igrejaId, titulo, inicio: o.inicio, fim: o.fim, recorrenciaId })))
+    .returning({ id: t.eventos.id });
+  await criarVagasDosEventos(tx as AnyDb, igrejaId, criados.map((e) => e.id));
+}
 
 /** Troca o nome do tipo de culto. Só admin (mesma regra de criar culto) e só da própria igreja. */
 export async function renomearTipo(db: AnyDb, ator: Ator, recorrenciaId: number, nome: string): Promise<string> {
@@ -160,26 +193,65 @@ export async function contarCultosAposLimite(
   return { removidos: ids.length, publicados: (await comEscalaPublicada(db, ids)).size };
 }
 
+export interface AvisoCancelamento {
+  igrejaId: number;
+  usuarioIds: number[];
+  titulo: string;
+  inicio: Date;
+}
+
+/** Um aviso por culto com alguém escalado (sem recusa) em escala publicada. Ler antes de apagar os itens. */
+async function avisosDeCancelamento(tx: Tx, igrejaId: number, ids: number[]): Promise<AvisoCancelamento[]> {
+  if (ids.length === 0) return [];
+  const linhas = await tx
+    .selectDistinct({
+      eventoId: t.eventos.id,
+      titulo: t.eventos.titulo,
+      inicio: t.eventos.inicio,
+      usuarioId: t.escalaItens.usuarioId,
+    })
+    .from(t.escalaItens)
+    .innerJoin(t.escalas, eq(t.escalas.id, t.escalaItens.escalaId))
+    .innerJoin(t.eventos, eq(t.eventos.id, t.escalas.eventoId))
+    .where(
+      and(
+        inArray(t.eventos.id, ids),
+        eq(t.escalas.status, "publicada"),
+        isNotNull(t.escalaItens.usuarioId),
+        ne(t.escalaItens.status, "recusado"),
+      ),
+    );
+  const porEvento = new Map<number, AvisoCancelamento>();
+  for (const { eventoId, titulo, inicio, usuarioId } of linhas) {
+    const aviso = porEvento.get(eventoId) ?? { igrejaId, usuarioIds: [], titulo, inicio };
+    aviso.usuarioIds.push(usuarioId!);
+    porEvento.set(eventoId, aviso);
+  }
+  return [...porEvento.values()];
+}
+
 /**
  * Define (ou limpa, com null) o último dia em que o tipo se repete. Remove da agenda todos os
  * cultos do tipo depois dessa data, inclusive os com escala publicada (o culto não vai acontecer).
+ * Não envia nada: devolve em `avisos` quem o chamador deve avisar depois do commit.
  */
 export async function definirDataLimiteTipo(
   db: AnyDb,
   ator: Ator,
   recorrenciaId: number,
   ate: string | null,
-): Promise<{ removidos: number; publicados: number }> {
+): Promise<{ removidos: number; publicados: number; avisos: AvisoCancelamento[] }> {
   if (!(await temPapel(db, ator, "admin"))) throw new ErroAcesso();
   const limite = validarDataLimite(ate);
   return db.transaction(async (tx) => {
     await exigirTipoDaIgreja(tx, ator, recorrenciaId);
     await tx.update(t.recorrencias).set({ ate: limite }).where(eq(t.recorrencias.id, recorrenciaId));
-    if (limite === null) return { removidos: 0, publicados: 0 };
+    if (limite === null) return { removidos: 0, publicados: 0, avisos: [] };
     const ids = (await eventosDoTipo(tx, ator, recorrenciaId)).filter((e) => dataLocal(e.inicio) > limite).map((e) => e.id);
     const publicados = await comEscalaPublicada(tx, ids);
+    const avisos = await avisosDeCancelamento(tx, ator.igrejaId, ids);
     await apagarEventos(tx, ids);
-    return { removidos: ids.length, publicados: publicados.size };
+    return { removidos: ids.length, publicados: publicados.size, avisos };
   });
 }
 

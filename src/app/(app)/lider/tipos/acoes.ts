@@ -6,6 +6,8 @@ import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
+import { notificarUsuarios } from "@/lib/notificar";
+import { payloadCultoCancelado } from "@/lib/push/mensagens";
 import {
   contarCultosAposLimite,
   definirDataLimiteTipo,
@@ -116,7 +118,9 @@ export async function definirDataLimiteTipoAcao(
   const ator = await exigirUsuarioSemTroca();
   const rec = idSeguro(recorrenciaId);
   try {
-    await definirDataLimiteTipo(db() as unknown as AnyDb, ator, rec, ate ? String(ate) : null);
+    const { avisos } = await definirDataLimiteTipo(db() as unknown as AnyDb, ator, rec, ate ? String(ate) : null);
+    // A transação já terminou: falha de push não desfaz a remoção.
+    for (const a of avisos) await notificarUsuarios(a.igrejaId, a.usuarioIds, payloadCultoCancelado(a));
   } catch (erro) {
     if (erro instanceof ErroAcesso) return { erro: SO_ADMIN };
     if (erro instanceof RangeError) return { erro: erro.message };

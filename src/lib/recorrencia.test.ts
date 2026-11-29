@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { gerarOcorrencias } from "./recorrencia";
+import { gerarOcorrencias, inicioDaSemana } from "./recorrencia";
 
 const domingo = { diaSemana: 0, horaInicio: "19:00", horaFim: "21:00" };
+
+describe("inicioDaSemana", () => {
+  it("devolve o domingo da semana (domingo a sábado)", () => {
+    expect(inicioDaSemana("2026-11-01")).toBe("2026-11-01"); // domingo
+    expect(inicioDaSemana("2026-11-07")).toBe("2026-11-01"); // sábado
+    expect(inicioDaSemana("2026-12-03")).toBe("2026-11-29"); // virada de mês
+    expect(inicioDaSemana("2027-01-02")).toBe("2026-12-27"); // virada de ano
+  });
+});
 
 describe("gerarOcorrencias", () => {
   it("gera um culto por semana", () => {

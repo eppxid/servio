@@ -9,7 +9,7 @@ import type { AnyDb } from "@/lib/auth-core";
 import type { Ator } from "@/lib/ministerios/nucleo";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { FUSO, dataLocal, gerarOcorrencias } from "@/lib/recorrencia";
-import { definirDataLimiteTipo, editarHorarioTipo, excluirTipo, renomearTipo } from "./nucleo";
+import { definirDataLimiteTipo, editarHorarioTipo, excluirTipo, inserirOcorrencias, renomearTipo } from "./nucleo";
 
 let db: AnyDb;
 let igrejaId: number;
@@ -175,7 +175,7 @@ describe("definirDataLimiteTipo", () => {
     const ate = await novoCulto(id, limite);
     const rascunho = await novoCulto(id, diaEm(17), false);
     const publicado = await novoCulto(id, diaEm(24), true);
-    expect(await definirDataLimiteTipo(db, admin, id, limite)).toEqual({ removidos: 2, publicados: 1 });
+    expect(await definirDataLimiteTipo(db, admin, id, limite)).toEqual({ removidos: 2, publicados: 1, avisos: [] });
     expect((await tipoDe(id)).ate).toBe(limite);
     expect(await eventoDe(ate)).toBeDefined();
     expect(await eventoDe(rascunho)).toBeUndefined();
@@ -183,8 +183,54 @@ describe("definirDataLimiteTipo", () => {
   });
   it("null limpa a data limite", async () => {
     const id = await novoTipo({ ate: diaEm(30) });
-    expect(await definirDataLimiteTipo(db, admin, id, null)).toEqual({ removidos: 0, publicados: 0 });
+    expect(await definirDataLimiteTipo(db, admin, id, null)).toEqual({ removidos: 0, publicados: 0, avisos: [] });
     expect((await tipoDe(id)).ate).toBeNull();
+  });
+  it("avisos: só os escalados das escalas publicadas, sem recusados e sem repetir usuário", async () => {
+    const id = await novoTipo();
+    const limite = diaEm(10);
+    const publicado = await novoCulto(id, diaEm(17));
+    const rascunho = await novoCulto(id, diaEm(24));
+    await novoCulto(id, diaEm(31), true); // publicado sem ninguém escalado
+    const [ana, bia, caio, davi] = await db
+      .insert(schema.usuarios)
+      .values(
+        ["ana", "bia", "caio", "davi"].map((nome) => ({
+          igrejaId, nome, email: `${nome}-aviso@x.com`, senhaHash: "x", papelGlobal: "voluntario" as const,
+        })),
+      )
+      .returning();
+    const escalar = async (
+      eventoId: number,
+      status: "rascunho" | "publicada",
+      itens: [number | null, "pendente" | "confirmado" | "recusado"][],
+    ) => {
+      const [min] = await db.insert(schema.ministerios).values({ igrejaId, nome: "M" }).returning();
+      const [f] = await db.insert(schema.funcoes).values({ igrejaId, ministerioId: min.id, nome: "F" }).returning();
+      const [esc] = await db
+        .insert(schema.escalas)
+        .values({ igrejaId, eventoId, ministerioId: min.id, status })
+        .returning();
+      await db.insert(schema.escalaItens).values(
+        itens.map(([usuarioId, s]) => ({ igrejaId, escalaId: esc.id, funcaoId: f.id, usuarioId, status: s })),
+      );
+    };
+    await escalar(publicado, "publicada", [[ana.id, "confirmado"], [bia.id, "recusado"], [null, "pendente"]]);
+    await escalar(publicado, "publicada", [[ana.id, "pendente"], [caio.id, "pendente"]]);
+    await escalar(publicado, "rascunho", [[davi.id, "pendente"]]);
+    await escalar(rascunho, "rascunho", [[davi.id, "pendente"]]);
+    const { titulo, inicio } = await eventoDe(publicado);
+
+    const r = await definirDataLimiteTipo(db, admin, id, limite);
+
+    expect([r.removidos, r.publicados]).toEqual([3, 2]);
+    expect(r.avisos).toHaveLength(1);
+    expect(r.avisos[0]).toMatchObject({ igrejaId, titulo, inicio });
+    expect([...r.avisos[0].usuarioIds].sort((x, y) => x - y)).toEqual([ana.id, caio.id]);
+    expect(await eventoDe(publicado)).toBeUndefined();
+    expect(await eventoDe(rascunho)).toBeUndefined();
+    expect((await definirDataLimiteTipo(db, admin, id, limite)).avisos).toEqual([]);
+    expect((await definirDataLimiteTipo(db, admin, id, null)).avisos).toEqual([]);
   });
   it("recusa data no passado ou inválida", async () => {
     const id = await novoTipo();
@@ -207,6 +253,33 @@ describe("definirDataLimiteTipo", () => {
     );
     expect(oc.length).toBeGreaterThan(0);
     expect(oc.every((o) => dataLocal(o.inicio) <= limite)).toBe(true);
+  });
+});
+
+describe("inserirOcorrencias", () => {
+  it("não cria segundo culto na semana depois que o tipo muda de dia", async () => {
+    const d = diaEm(14);
+    const domingo = new Date(`${d}T00:00:00Z`);
+    domingo.setUTCDate(domingo.getUTCDate() - semanaDe(d));
+    const emS = (dias: number) => new Date(domingo.getTime() + dias * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const id = await novoTipo({ diaSemana: 0 });
+    await novoCulto(id, emS(0), true);
+    await editarHorarioTipo(db, admin, id, { diaSemana: 3, horaInicio: "20:00", horaFim: null });
+
+    const gerar = async () => {
+      const regra = await tipoDe(id);
+      const de = fromZonedTime(`${emS(0)}T00:00:00`, FUSO);
+      await db.transaction((tx) => inserirOcorrencias(tx, igrejaId, id, "Culto", regra, de));
+      const evs = await db.select().from(schema.eventos).where(eq(schema.eventos.recorrenciaId, id));
+      return evs.map((e) => dataLocal(e.inicio)).sort();
+    };
+    const dias = await gerar();
+
+    expect(dias).toContain(emS(0));
+    expect(dias).not.toContain(emS(3));
+    expect(dias).toContain(emS(10));
+    expect(dias).toContain(emS(17));
+    expect(await gerar()).toEqual(dias);
   });
 });
 
