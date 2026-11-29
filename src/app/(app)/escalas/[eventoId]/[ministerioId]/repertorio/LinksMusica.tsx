@@ -1,30 +1,40 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useId } from "react";
 import { NOME, PROVEDORES, type Servico } from "@/lib/repertorio/links";
 
-type Linha = { chave: number; provedor: Servico; url: string };
+export type Linha = { chave: number; provedor: Servico; url: string };
 
 const livre = (linhas: Linha[], exceto?: number) =>
   PROVEDORES.filter((p) => !linhas.some((l) => l.chave !== exceto && l.provedor === p));
 
+const novaChave = (linhas: Linha[]) => linhas.reduce((m, l) => Math.max(m, l.chave + 1), 0);
+
+/** Linhas de partida do formulário: os links gravados mais uma linha vazia no primeiro provedor livre. */
+export function linhasIniciais(iniciais: { provedor: Servico; url: string }[] = []): Linha[] {
+  const base = iniciais.map((l, i) => ({ chave: i, provedor: l.provedor, url: l.url }));
+  const primeiro = livre(base)[0];
+  return primeiro ? [...base, { chave: base.length, provedor: primeiro, url: "" }] : base;
+}
+
+/** Grava o link no provedor: troca a URL da linha dele, ou ocupa a linha vazia, ou acrescenta (sem duplicar o provedor). */
+export function aplicarLink(linhas: Linha[], provedor: Servico, url: string): Linha[] {
+  if (linhas.some((l) => l.provedor === provedor)) return linhas.map((l) => (l.provedor === provedor ? { ...l, url } : l));
+  const vazia = linhas.find((l) => !l.url.trim());
+  if (vazia) return linhas.map((l) => (l === vazia ? { ...l, provedor, url } : l));
+  return [...linhas, { chave: novaChave(linhas), provedor, url }];
+}
+
 /** Lista de links da música: um provedor por linha. Os campos repetidos `linkProvedor`/`linkUrl` vão no `<form>` pai. */
-export function LinksMusica({ iniciais = [] }: { iniciais?: { provedor: Servico; url: string }[] }) {
+export function LinksMusica({ valor: linhas, onChange }: { valor: Linha[]; onChange: (linhas: Linha[]) => void }) {
   const id = useId();
-  const [proxima, setProxima] = useState(iniciais.length + 1);
-  const [linhas, setLinhas] = useState<Linha[]>(() => {
-    const base = iniciais.map((l, i) => ({ chave: i, provedor: l.provedor, url: l.url }));
-    const primeiro = livre(base)[0];
-    return primeiro ? [...base, { chave: iniciais.length, provedor: primeiro, url: "" }] : base;
-  });
 
   const mudar = (chave: number, parte: Partial<Linha>) =>
-    setLinhas((ls) => ls.map((l) => (l.chave === chave ? { ...l, ...parte } : l)));
+    onChange(linhas.map((l) => (l.chave === chave ? { ...l, ...parte } : l)));
   const adicionar = () => {
     const primeiro = livre(linhas)[0];
     if (!primeiro) return;
-    setLinhas([...linhas, { chave: proxima, provedor: primeiro, url: "" }]);
-    setProxima(proxima + 1);
+    onChange([...linhas, { chave: novaChave(linhas), provedor: primeiro, url: "" }]);
   };
 
   return (
@@ -61,7 +71,7 @@ export function LinksMusica({ iniciais = [] }: { iniciais?: { provedor: Servico;
             type="button"
             className="btn btn--sm"
             aria-label={`Remover o ${n + 1}º link`}
-            onClick={() => setLinhas(linhas.filter((x) => x.chave !== l.chave))}
+            onClick={() => onChange(linhas.filter((x) => x.chave !== l.chave))}
           >
             Remover
           </button>

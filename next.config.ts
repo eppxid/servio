@@ -4,7 +4,7 @@ const csp = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
+  "img-src 'self' data: blob: https://*.dzcdn.net https://i.scdn.co",
   "connect-src 'self'",
   // Só os players embutidos do repertório (tarefa 010).
   "frame-src https://open.spotify.com https://widget.deezer.com https://www.youtube-nocookie.com",
