@@ -108,7 +108,7 @@ test("v2 de ponta a ponta: assistente, convite, aprovação, calendário, sugest
 
   // 3. O líder aprova a entrada e a função de cada um na Equipe.
   await admin.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Equipe" }).click();
-  await admin.getByRole("navigation", { name: "Ministério" }).getByRole("link", { name: "Mídia" }).click();
+  await admin.getByRole("navigation", { name: "Ministério" }).getByRole("link", { name: "Mídia", exact: true }).click();
   await expect(admin.getByText("2 pessoas querem servir em Iluminação")).toBeVisible();
   await print(admin, "08-equipe-pedidos");
   for (const nome of ["Ana Mídia", "Bruno Mídia"]) {
