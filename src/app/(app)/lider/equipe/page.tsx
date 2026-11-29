@@ -8,6 +8,7 @@ import { lerConvitePessoal, listarAparelhos, listarPedidosPendentes, type PapelC
 import { SENHA_MINIMA, type AnyDb } from "@/lib/auth-core";
 import { versoesDeFoto } from "@/lib/foto/nucleo";
 import { ministeriosDoLider } from "@/lib/escala/nucleo";
+import { pessoasParaIncluir } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import {
   adicionarFuncao,
@@ -24,6 +25,7 @@ import {
 import { CompartilharConvite } from "./CompartilharConvite";
 import { carregarEquipe } from "./dados";
 import estilo from "./equipe.module.css";
+import { IncluirPessoa } from "./IncluirPessoa";
 import { ListaMembros } from "./ListaMembros";
 import { MinisteriosAdmin } from "./MinisteriosAdmin";
 import { SeloPapel } from "./SeloPapel";
@@ -77,6 +79,7 @@ export default async function Equipe({
     }
   }
   const pedidosAcesso = equipe && escolhido && aba === "membros" ? await listarPedidosPendentes(banco, usuario, admin ? undefined : escolhido.id) : [];
+  const pessoasParaIncluirLista = equipe && escolhido && aba === "membros" ? await pessoasParaIncluir(banco, usuario, escolhido.id) : [];
   const fotosDono = await versoesDeFoto(banco, pedidosAcesso.flatMap((p) => (p.donoId ? [p.donoId] : [])));
   const aparelhosDe = new Map<number, Awaited<ReturnType<typeof listarAparelhos>>>();
   if (equipe && aba === "membros") {
@@ -122,12 +125,20 @@ export default async function Equipe({
               ? "Digite o nome e o sobrenome, com 2 a 60 letras cada."
               : erro === "ultimo_admin"
                 ? "A igreja precisa de ao menos um administrador. Promova outra pessoa antes."
-                : "Confira os campos."}
+                : erro === "incluir"
+                  ? "Não foi possível incluir essa pessoa. Atualize a página e tente de novo."
+                  : "Confira os campos."}
         </p>
       )}
       {ok === "senha" && (
         <p role="status" className={estilo.aviso}>
           Senha temporária definida. A pessoa troca no próximo acesso.
+        </p>
+      )}
+
+      {ok === "incluido" && (
+        <p role="status" className={estilo.aviso}>
+          Pessoa incluída no ministério.
         </p>
       )}
 
@@ -278,6 +289,14 @@ export default async function Equipe({
               })}
             </section>
           )}
+          <section aria-label="Incluir pessoa já cadastrada" className={estilo.convite}>
+            <b>Incluir pessoa já cadastrada</b>
+            {pessoasParaIncluirLista.length > 0 ? (
+              <IncluirPessoa ministerioId={escolhido.id} pessoas={pessoasParaIncluirLista} admin={admin} />
+            ) : (
+              <p>Todas as pessoas cadastradas já estão neste ministério.</p>
+            )}
+          </section>
           <section aria-label="Convidar pessoa" className={estilo.convite}>
             <b>Convidar pessoa</b>
             <p>O link vale por 14 dias. Compartilhe pelo WhatsApp.</p>

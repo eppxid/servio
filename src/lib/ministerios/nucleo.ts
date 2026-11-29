@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import * as t from "@/db/schema";
 import { SENHA_MINIMA, hashSenha, normalizarEmail, temPapel, type AnyDb } from "@/lib/auth-core";
@@ -93,19 +93,91 @@ export async function definirLider(
     .where(and(eq(t.usuarios.id, usuarioId), eq(t.usuarios.igrejaId, ator.igrejaId)))
     .limit(1);
   if (!u) throw new ErroAcesso();
+  await vincularAprovado(db, ator.igrejaId, ministerioId, usuarioId, lider ? "lider" : "voluntario", { rebaixar: true });
+}
+
+/** `rebaixar: false` mantém o líder que já existe, mesmo quando o pedido é de voluntário. */
+async function vincularAprovado(
+  db: AnyDb,
+  igrejaId: number,
+  ministerioId: number,
+  usuarioId: number,
+  papel: "lider" | "voluntario",
+  { rebaixar }: { rebaixar: boolean },
+) {
   await db
     .insert(t.membrosMinisterio)
-    .values({
-      igrejaId: ator.igrejaId,
-      usuarioId,
-      ministerioId,
-      papel: lider ? "lider" : "voluntario",
-      status: "aprovado",
-    })
+    .values({ igrejaId, usuarioId, ministerioId, papel, status: "aprovado" })
     .onConflictDoUpdate({
       target: [t.membrosMinisterio.usuarioId, t.membrosMinisterio.ministerioId],
-      set: { papel: lider ? "lider" : "voluntario", status: "aprovado" },
+      set: {
+        papel: rebaixar
+          ? papel
+          : sql`CASE WHEN ${t.membrosMinisterio.papel} = 'lider' THEN 'lider' ELSE excluded.papel END`,
+        status: "aprovado",
+      },
     });
+}
+
+/** Líder exige ministério ativo: o admin passa em `exigirLider` mesmo com o ministério arquivado. */
+async function exigirLiderAtivo(db: AnyDb, ator: Ator, ministerioId: number) {
+  const ministerio = await exigirLider(db, ator, ministerioId);
+  if (ministerio.arquivadoEm) throw new ErroAcesso();
+}
+
+/** Pessoas da igreja que ainda não estão aprovadas no ministério, com os ministérios em que já servem. */
+export async function pessoasParaIncluir(db: AnyDb, ator: Ator, ministerioId: number) {
+  await exigirLiderAtivo(db, ator, ministerioId);
+  const jaNeste = db
+    .select({ id: t.membrosMinisterio.usuarioId })
+    .from(t.membrosMinisterio)
+    .where(and(eq(t.membrosMinisterio.ministerioId, ministerioId), eq(t.membrosMinisterio.status, "aprovado")));
+  const pessoas = await db
+    .select({ usuarioId: t.usuarios.id, nome: t.usuarios.nome })
+    .from(t.usuarios)
+    .where(
+      and(eq(t.usuarios.igrejaId, ator.igrejaId), isNull(t.usuarios.anonimizadoEm), notInArray(t.usuarios.id, jaNeste)),
+    )
+    .orderBy(asc(t.usuarios.nome), asc(t.usuarios.id));
+  if (!pessoas.length) return [];
+  const vinculos = await db
+    .select({ usuarioId: t.membrosMinisterio.usuarioId, nome: t.ministerios.nome })
+    .from(t.membrosMinisterio)
+    .innerJoin(t.ministerios, eq(t.ministerios.id, t.membrosMinisterio.ministerioId))
+    .where(
+      and(
+        eq(t.membrosMinisterio.igrejaId, ator.igrejaId),
+        eq(t.membrosMinisterio.status, "aprovado"),
+        isNull(t.ministerios.arquivadoEm),
+        inArray(t.membrosMinisterio.usuarioId, pessoas.map((p) => p.usuarioId)),
+      ),
+    )
+    .orderBy(asc(t.ministerios.nome));
+  return pessoas.map((p) => ({
+    ...p,
+    ministerios: vinculos.filter((v) => v.usuarioId === p.usuarioId).map((v) => v.nome),
+  }));
+}
+
+/** Líder inclui no ministério uma pessoa já cadastrada, sem convite. O papel de líder é só do admin. */
+export async function incluirPessoaNoMinisterio(
+  db: AnyDb,
+  ator: Ator,
+  ministerioId: number,
+  usuarioId: number,
+  papel: "voluntario" | "lider",
+) {
+  await exigirLiderAtivo(db, ator, ministerioId);
+  if (papel === "lider" && !(await temPapel(db, ator, "admin"))) throw new ErroAcesso();
+  const [u] = await db
+    .select({ id: t.usuarios.id })
+    .from(t.usuarios)
+    .where(
+      and(eq(t.usuarios.id, usuarioId), eq(t.usuarios.igrejaId, ator.igrejaId), isNull(t.usuarios.anonimizadoEm)),
+    )
+    .limit(1);
+  if (!u) throw new ErroAcesso();
+  await vincularAprovado(db, ator.igrejaId, ministerioId, usuarioId, papel, { rebaixar: false });
 }
 
 // ---- administradores ----

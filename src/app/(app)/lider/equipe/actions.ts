@@ -18,8 +18,10 @@ import {
   definirLider,
   definirSenhaTemporaria,
   editarMinisterio,
+  ErroAcesso,
   ErroUltimoAdmin,
   excluirFuncao,
+  incluirPessoaNoMinisterio,
   renomearFuncao,
 } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
@@ -166,6 +168,21 @@ export async function gerarConvitePessoalAcao(formData: FormData) {
   });
   if (pedido) await marcarPedidoAtendido(db(), ator, pedido);
   redirect(voltar(id, "membros", `&acesso=${token}`));
+}
+
+/** Inclui no ministério uma pessoa já cadastrada, sem convite. */
+export async function incluirPessoaAcao(formData: FormData) {
+  const ator = await exigirUsuarioSemTroca();
+  const id = idSeguro(formData.get("ministerio"));
+  const usuarioId = idSeguro(formData.get("usuario"));
+  if (!usuarioId) redirect(voltar(id, "membros", "&erro=incluir"));
+  try {
+    await incluirPessoaNoMinisterio(db(), ator, id, usuarioId, formData.get("papel") === "lider" ? "lider" : "voluntario");
+  } catch (e) {
+    if (e instanceof ErroAcesso) redirect(voltar(id, "membros", "&erro=incluir"));
+    throw e;
+  }
+  redirect(voltar(id, "membros", "&ok=incluido"));
 }
 
 /** Link de acesso para um membro que já existe (conta antiga ou quem perdeu os aparelhos). */
