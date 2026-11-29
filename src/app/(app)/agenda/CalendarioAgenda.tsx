@@ -26,6 +26,9 @@ export interface EscalaDoDia {
   repertorioDe: string | null;
   musicas: number;
   chat: string;
+  eventoId: number;
+  /** Quantidade de passagens bíblicas do culto. */
+  passagens: number;
   troca: "aberta" | "aceita" | null;
   substitutos: { id: number; nome: string }[];
 }
@@ -190,6 +193,11 @@ export function CalendarioAgenda({
             {e.status !== "recusado" && (
               <Link href={e.chat} className="link block text-sm">
                 Chat da equipe
+              </Link>
+            )}
+            {e.status !== "recusado" && e.passagens > 0 && (
+              <Link href={`/culto/${e.eventoId}/passagens`} className="link block text-sm">
+                Passagens ({e.passagens})
               </Link>
             )}
             {e.repertorio ? (

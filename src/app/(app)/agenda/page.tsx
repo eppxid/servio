@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { indisponibilidades } from "@/db/schema";
 import type { AnyDb } from "@/lib/auth-core";
 import { exigirUsuarioSemTroca } from "@/lib/ministerios/sessao";
+import { contarPassagensPorEvento } from "@/lib/passagens/nucleo";
 import { FUSO } from "@/lib/recorrencia";
 import { tokenAgendaAtual } from "@/lib/trocas/ics";
 import { repertorioDoCard } from "@/lib/repertorio/nucleo";
@@ -38,6 +39,7 @@ export default async function Agenda({
     tokenAgendaAtual(banco, ator),
   ]);
   const repertorios = await repertorioDoCard(banco, ator, itens.map((i) => i.escalaId));
+  const passagens = await contarPassagensPorEvento(banco, ator, itens.map((i) => i.evento.id));
   const substitutos = new Map(
     await Promise.all(
       itens.filter((i) => !i.troca && i.status !== "recusado").map(async (i) => [i.itemId, await listarSubstitutos(banco, ator, i.itemId)] as const),
@@ -79,6 +81,8 @@ export default async function Agenda({
       repertorioDe: r && r.ministerio !== i.ministerio ? r.ministerio : null,
       musicas: r?.musicas ?? 0,
       chat: `/chat/${i.evento.id}`,
+      eventoId: i.evento.id,
+      passagens: passagens.get(i.evento.id) ?? 0,
       troca: i.troca ? (i.troca.status as "aberta" | "aceita") : null,
       substitutos: (substitutos.get(i.itemId) ?? []).map((s) => ({ id: s.usuarioId, nome: s.nome })),
     };
