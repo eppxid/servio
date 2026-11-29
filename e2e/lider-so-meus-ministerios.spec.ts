@@ -1,8 +1,23 @@
 import { criarMinisterioComConvite, tornarLider } from "./ajuda-equipe";
 import { expect, test, type Page } from "@playwright/test";
+import postgres from "postgres";
 
 // Roda depois de fluxo-principal.spec.ts (ordem alfabética), que cria a igreja e o admin `admin@e2e.local`.
 const SENHA = "senha-e2e-12345";
+const URL_BANCO = `postgres://postgres:postgres@127.0.0.1:${process.env.E2E_PG_PORT ?? "54329"}/postgres?max=1`;
+
+// Sem isto o admin segue líder do "Louvor Solo" e os specs seguintes deixam de ver os outros ministérios.
+test.afterAll(async () => {
+  await new Promise((r) => setTimeout(r, 2500)); // o PGlite aceita uma conexão: espera o app soltar a dele
+  const sql = postgres(URL_BANCO, { max: 1 });
+  try {
+    await sql`delete from membros_ministerio
+      where usuario_id in (select id from usuarios where email = 'admin@e2e.local')
+        and ministerio_id in (select id from ministerios where nome = 'Louvor Solo')`;
+  } finally {
+    await sql.end();
+  }
+});
 
 function dataEmDias(dias: number) {
   const d = new Date(Date.now() + dias * 24 * 60 * 60 * 1000);
