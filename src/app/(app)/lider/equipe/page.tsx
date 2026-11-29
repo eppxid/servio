@@ -80,7 +80,7 @@ export default async function Equipe({
   }
   const pedidosAcesso = equipe && escolhido && aba === "membros" ? await listarPedidosPendentes(banco, usuario, admin ? undefined : escolhido.id) : [];
   const pessoasParaIncluirLista = equipe && escolhido && aba === "membros" ? await pessoasParaIncluir(banco, usuario, escolhido.id) : [];
-  const fotosDono =await versoesDeFoto(banco, pedidosAcesso.flatMap((p) => (p.donoId ? [p.donoId] : [])));
+  const fotosDono = await versoesDeFoto(banco, pedidosAcesso.flatMap((p) => (p.donoId ? [p.donoId] : [])));
   const aparelhosDe = new Map<number, Awaited<ReturnType<typeof listarAparelhos>>>();
   if (equipe && aba === "membros") {
     for (const m of equipe.membros) aparelhosDe.set(m.usuarioId, await listarAparelhos(banco, m.usuarioId));
