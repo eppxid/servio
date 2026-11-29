@@ -148,6 +148,8 @@ test("líder busca música pelo título, escolhe a sugestão e o formulário pre
       .locator('select[name="linkProvedor"]')
       .evaluateAll((sel) => sel.filter((x) => (x as HTMLSelectElement).value === "spotify").length);
     expect(comSpotify).toBe(1);
+    // A 2ª sugestão não tem ISRC: o link do Deezer da 1ª (outra faixa) é limpo.
+    await expect(incluir.getByLabel("Link 2", { exact: true })).toHaveValue("");
 
     // Rota sem resultado: aviso e formulário segue funcionando.
     await digitar("vazio total");
@@ -168,6 +170,9 @@ test("líder busca música pelo título, escolhe a sugestão e o formulário pre
 
     // Salvar sem usar a sugestão continua funcionando (digitação livre).
     const incluir2 = lider.locator("section", { has: lider.getByRole("heading", { name: "Incluir música" }) });
+    // Depois de incluir, o formulário volta vazio (campos controlados incluídos).
+    await expect(incluir2.getByPlaceholder("Título")).toHaveValue("");
+    await expect(incluir2.getByPlaceholder("Artista")).toHaveValue("");
     await incluir2.getByPlaceholder("Título").fill("Musica livre vazio");
     await expect(incluir2.getByText("Sem sugestões agora. Preencha à mão.")).toBeVisible();
     await incluir2.getByPlaceholder("Título").fill("Musica livre");

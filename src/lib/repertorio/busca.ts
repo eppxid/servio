@@ -33,11 +33,15 @@ function capaHttps(v: unknown): string | null {
 
 // Cache e token vivem na instância (serverless): servem de economia, não de garantia.
 const cache = new Map<string, { em: number; dados: Sugestao[] }>();
-let tokenEmVoo: Promise<{ token: string; expira: number }> | null = null;
+type Token = { token: string; expira: number };
+let tokenPronto: Token | null = null;
+let tokenEmVoo: Promise<Token> | null = null;
+const ISRC = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
 
 /** Zera cache e token (testes). */
 export function limparEstadoBusca() {
   cache.clear();
+  tokenPronto = null;
   tokenEmVoo = null;
 }
 
@@ -47,16 +51,10 @@ async function obterJson(url: string, init: RequestInit = {}): Promise<unknown> 
   return r.json();
 }
 
-function tokenSpotify(id: string, segredo: string) {
-  if (tokenEmVoo) {
-    const atual = tokenEmVoo;
-    // Token vencido (ou prestes a vencer) é descartado; a Promise ainda pendente é reaproveitada.
-    return atual.then((t) => (t.expira > Date.now() ? t : renovar(id, segredo)));
-  }
-  return renovar(id, segredo);
-}
-
-function renovar(id: string, segredo: string) {
+function tokenSpotify(id: string, segredo: string): Promise<Token> {
+  if (tokenPronto && tokenPronto.expira > Date.now()) return Promise.resolve(tokenPronto);
+  // Chamadas simultâneas reaproveitam o mesmo POST em voo.
+  if (tokenEmVoo) return tokenEmVoo;
   const p = (async () => {
     const dados = (await obterJson("https://accounts.spotify.com/api/token", {
       method: "POST",
@@ -72,7 +70,12 @@ function renovar(id: string, segredo: string) {
   })();
   tokenEmVoo = p;
   // Falha não fica guardada.
-  p.catch(() => {
+  p.then(
+    (t) => {
+      tokenPronto = t;
+    },
+    () => {},
+  ).finally(() => {
     if (tokenEmVoo === p) tokenEmVoo = null;
   });
   return p;
@@ -113,16 +116,18 @@ async function buscarSpotify(q: string): Promise<Sugestao[] | null> {
     if (!Array.isArray(itens)) return null;
     return itens.map((i) => {
       const url = linkValido("spotify", i.external_urls?.spotify);
-      const isrc = texto(i.external_ids?.isrc, 20);
+      const isrc = texto(i.external_ids?.isrc, 20).toUpperCase();
       return {
         titulo: texto(i.name),
         artista: texto(i.artists?.[0]?.name),
         capa: menorImagem(i.album?.images),
-        isrc: isrc || null,
+        isrc: ISRC.test(isrc) ? isrc : null,
         links: url ? [{ provedor: "spotify" as const, url }] : [],
       };
     });
-  } catch {
+  } catch (e) {
+    // Token revogado: descarta para a próxima busca pedir outro.
+    if ((e as Error).message === "HTTP 401") tokenPronto = null;
     return null;
   }
 }

@@ -35,8 +35,15 @@ export function BuscaMusica({
   };
   useEffect(() => cancelar, []);
 
+  const fechar = () => {
+    cancelar();
+    setLista(null);
+    setAtivo(-1);
+  };
+
   const buscar = (q: string) => {
     cancelar();
+    setAtivo(-1);
     if (q.trim().length < 3) {
       setLista(null);
       return;
@@ -56,8 +63,7 @@ export function BuscaMusica({
   };
 
   const escolher = (s: SugestaoCliente) => {
-    cancelar();
-    setLista(null);
+    fechar();
     onEscolher(s);
   };
 
@@ -76,8 +82,7 @@ export function BuscaMusica({
         onKeyDown={(e) => {
           if (e.key === "Escape" && aberta) {
             e.preventDefault();
-            cancelar();
-            setLista(null);
+            fechar();
           } else if (e.key === "ArrowDown" && itens.length) {
             e.preventDefault();
             setAtivo((a) => (a + 1) % itens.length);
@@ -89,10 +94,7 @@ export function BuscaMusica({
             escolher(itens[ativo]);
           }
         }}
-        onBlur={() => {
-          cancelar();
-          setLista(null);
-        }}
+        onBlur={fechar}
         placeholder="Título"
         required
         maxLength={200}
@@ -101,7 +103,7 @@ export function BuscaMusica({
         aria-expanded={aberta && itens.length > 0}
         aria-controls={`${id}-lista`}
         aria-autocomplete="list"
-        aria-activedescendant={ativo >= 0 ? `${id}-o${ativo}` : undefined}
+        aria-activedescendant={aberta && ativo >= 0 && ativo < itens.length ? `${id}-o${ativo}` : undefined}
         className="campo"
       />
       {aberta && itens.length === 0 && (

@@ -130,7 +130,7 @@ export default async function Repertorio({
                       <summary className="btn btn--sm cursor-pointer">Editar</summary>
                       <form action={editarAcao} className="mt-2 space-y-2">
                         {oculto(i.id)}
-                        <FormMusica v={i} />
+                        <FormMusica v={{ titulo: i.titulo, artista: i.artista, tom: i.tom, observacao: i.observacao, links: i.links }} />
                         <button className="btn btn--primary btn--block">Salvar</button>
                       </form>
                     </details>
