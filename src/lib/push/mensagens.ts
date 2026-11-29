@@ -21,14 +21,20 @@ const TITULOS: Record<TipoAviso, string> = {
   lembrete: "Lembrete: você serve amanhã",
 };
 
+const dataHora = (inicio: Date) => formatInTimeZone(inicio, FUSO, "dd/MM 'às' HH:mm");
+
+/** Aviso de culto removido da agenda; recebe os dados porque o evento já não existe no banco. */
+export function payloadCultoCancelado(evento: { titulo: string; inicio: Date }): PayloadPush {
+  return { titulo: "Culto cancelado", corpo: `${evento.titulo} — ${dataHora(evento.inicio)}`, url: "/agenda" };
+}
+
 export function montarPayload(
   tipo: TipoAviso,
   evento: { id: number; titulo: string; inicio: Date },
 ): PayloadPush {
-  const quando = formatInTimeZone(evento.inicio, FUSO, "dd/MM 'às' HH:mm");
   return {
     titulo: TITULOS[tipo],
-    corpo: `${evento.titulo} — ${quando}`,
+    corpo: `${evento.titulo} — ${dataHora(evento.inicio)}`,
     url: tipo === "aviso_chat" ? `/chat/${evento.id}` : "/agenda",
   };
 }

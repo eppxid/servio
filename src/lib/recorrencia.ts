@@ -34,6 +34,11 @@ function diaDaSemana(data: string): number {
   return new Date(`${data}T00:00:00Z`).getUTCDay();
 }
 
+/** Domingo da semana (domingo a sábado) de uma data civil "YYYY-MM-DD". */
+export function inicioDaSemana(data: string): string {
+  return somarDias(data, -diaDaSemana(data));
+}
+
 /**
  * Gera as ocorrências concretas da regra semanal no intervalo [de, ate] (inclusive),
  * com horários interpretados em America/Sao_Paulo. Função pura.
