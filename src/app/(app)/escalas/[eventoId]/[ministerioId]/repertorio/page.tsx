@@ -16,25 +16,11 @@ import {
   textoRepertorio,
 } from "@/lib/repertorio/nucleo";
 import { copiarAcao, editarAcao, excluirAcao, incluirAcao, moverAcao } from "./acoes";
-import { LinksMusica } from "./LinksMusica";
+import { FormMusica } from "./FormMusica";
 import { Player } from "./Player";
 import { Cabecalho } from "@/components/Cabecalho";
 
 export const dynamic = "force-dynamic";
-
-function Campos({ v }: { v?: { titulo: string; artista: string | null; tom: string | null; observacao: string | null; links: { provedor: Servico; url: string }[] } }) {
-  return (
-    <div className="space-y-2">
-      <input name="titulo" defaultValue={v?.titulo} placeholder="Título" required maxLength={200} autoComplete="off" className="campo" />
-      <div className="grid grid-cols-3 gap-2">
-        <input name="artista" defaultValue={v?.artista ?? ""} placeholder="Artista" maxLength={200} autoComplete="off" className="campo col-span-2" />
-        <input name="tom" defaultValue={v?.tom ?? ""} placeholder="Tom" maxLength={10} autoComplete="off" className="campo" />
-      </div>
-      <LinksMusica iniciais={v?.links} />
-      <input name="observacao" defaultValue={v?.observacao ?? ""} placeholder="Observação" maxLength={500} autoComplete="off" className="campo" />
-    </div>
-  );
-}
 
 export default async function Repertorio({
   params,
@@ -144,7 +130,7 @@ export default async function Repertorio({
                       <summary className="btn btn--sm cursor-pointer">Editar</summary>
                       <form action={editarAcao} className="mt-2 space-y-2">
                         {oculto(i.id)}
-                        <Campos v={i} />
+                        <FormMusica v={i} />
                         <button className="btn btn--primary btn--block">Salvar</button>
                       </form>
                     </details>
@@ -162,7 +148,7 @@ export default async function Repertorio({
           <form action={incluirAcao} className="space-y-2">
             <input type="hidden" name="evento" value={eventoId} />
             <input type="hidden" name="ministerio" value={ministerioId} />
-            <Campos />
+            <FormMusica />
             <button className="btn btn--primary btn--block">Incluir</button>
           </form>
           {copiaveis.length > 0 && (
