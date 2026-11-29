@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
-import { ErroEscala } from "@/lib/escala/nucleo";
+import { ErroEscala, querTodos } from "@/lib/escala/nucleo";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { copiarVagasDeTipo, definirVagasDoCulto } from "@/lib/vagas/nucleo";
@@ -81,16 +81,17 @@ export async function copiarVagasAcao(formData: FormData) {
   const ator = await exigirUsuarioSemTroca();
   const eventoId = idSeguro(formData.get("evento"));
   const tipo = idSeguro(formData.get("tipo"));
-  const caminho = `/lider/cultos/${eventoId}`;
+  const todos = querTodos(String(formData.get("todos") ?? ""), ator);
+  const caminho = `/lider/cultos/${eventoId}${todos ? "?todos=1" : ""}`;
   if (!eventoId || !tipo) redirect(caminho);
   try {
     await copiarVagasDeTipo(banco(), ator, eventoId, tipo);
   } catch (erro) {
     if (erro instanceof ErroAcesso) redirect("/lider/cultos");
-    if (erro instanceof ErroEscala) redirect(`${caminho}?tipoSemVagas=${tipo}`);
+    if (erro instanceof ErroEscala) redirect(`/lider/cultos/${eventoId}?tipoSemVagas=${tipo}${todos ? "&todos=1" : ""}`);
     throw erro;
   }
-  revalidatePath(caminho);
+  revalidatePath(`/lider/cultos/${eventoId}`);
   revalidatePath("/lider/cultos");
   redirect(caminho);
 }

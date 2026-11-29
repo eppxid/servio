@@ -36,6 +36,7 @@ export function EscalarCliente({
   ministerioId,
   ministerio,
   mes,
+  todos = false,
   cultos,
   rascunhos,
   sugerir,
@@ -45,6 +46,8 @@ export function EscalarCliente({
   ministerioId: number;
   ministerio: string;
   mes: string;
+  /** Admin vendo todos os ministérios: o parâmetro segue nos links para o culto. */
+  todos?: boolean;
   cultos: CultoAberto[];
   rascunhos: number;
   sugerir: (ministerioId: number, mes: string) => Promise<RespostaSugestao>;
@@ -56,6 +59,8 @@ export function EscalarCliente({
   const [erro, setErro] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
   const [pendente, iniciar] = useTransition();
+
+  const hrefCulto = (eventoId: number) => `/lider/cultos/${eventoId}${todos ? "?todos=1" : ""}`;
 
   const abertos = cultos.filter((c) => c.status !== "completo");
   const completos = cultos.length - abertos.length;
@@ -158,7 +163,7 @@ export function EscalarCliente({
                       <span>{dataCurta(f.data)}</span>
                     </span>
                     <span className="row__end">
-                      <Link href={`/lider/cultos/${f.eventoId}`} className="tbtn tbtn--soft">
+                      <Link href={hrefCulto(f.eventoId)} className="tbtn tbtn--soft">
                         Escolher
                       </Link>
                     </span>
@@ -171,7 +176,7 @@ export function EscalarCliente({
           {(semVagas.length > 0 || recomendacoes.length > 0) && (
             <section className="list" aria-label="Pendências da sugestão">
               {semVagas.map((v) => (
-                <Link key={v.eventoId} href={`/lider/cultos/${v.eventoId}`} className="row">
+                <Link key={v.eventoId} href={hrefCulto(v.eventoId)} className="row">
                   <span className="row__tx">
                     <b>
                       {v.data.slice(8, 10)}/{v.data.slice(5, 7)} · sem vagas definidas
@@ -204,7 +209,7 @@ export function EscalarCliente({
               <h2 className="sec">Preenchidas pela sugestão</h2>
               <section className="list" aria-label="Cultos preenchidos">
                 {preenchidos.map((c) => (
-                  <Link key={c.eventoId} href={`/lider/cultos/${c.eventoId}`} className="row">
+                  <Link key={c.eventoId} href={hrefCulto(c.eventoId)} className="row">
                     <span className="dt">
                       <b>{Number(c.data.slice(8))}</b>
                       <span>{semanaCurta(c.data)}</span>
@@ -241,7 +246,7 @@ export function EscalarCliente({
               </p>
             ) : (
               abertos.map((c) => (
-                <Link key={c.eventoId} href={`/lider/cultos/${c.eventoId}`} className="row">
+                <Link key={c.eventoId} href={hrefCulto(c.eventoId)} className="row">
                   <span className="row__tx">
                     <b>
                       {c.titulo} · {c.quando}
@@ -272,7 +277,7 @@ export function EscalarCliente({
           <div className="cta-espaco" aria-hidden="true" />
           <div className="barra-cta">
             {preenchidos[0] && (
-              <Link href={`/lider/cultos/${preenchidos[0].eventoId}`} className="cta cta--sec">
+              <Link href={hrefCulto(preenchidos[0].eventoId)} className="cta cta--sec">
                 Revisar
               </Link>
             )}

@@ -13,6 +13,8 @@ import {
   desfazerSugestao,
   escalasPublicadasDoEvento,
   listarEscalasFuturas,
+  ministeriosDaEscala,
+  querTodos,
   salvarEscala,
   sugerirMes,
 } from "./nucleo";
@@ -270,5 +272,75 @@ describe("sugestão com vagas do modelo", () => {
     await db.update(schema.escalaItens).set({ usuarioId: x.x1 }).where(eq(schema.escalaItens.id, itens.b[0]));
     expect(await desfazerSugestao(db, lider, [itens.b[0]])).toBe(0);
     expect(await doItem(itens.b[0])).toBe(x.x1);
+  });
+});
+
+describe("ministeriosDaEscala", () => {
+  let igreja: number;
+  let a: number;
+  let b: number;
+  let arquivado: number;
+  const ator = (id: number, papelGlobal: Ator["papelGlobal"]) => ({ id, igrejaId: igreja, papelGlobal }) as Ator;
+  const nomes = async (quem: Ator, todos?: boolean) => (await ministeriosDaEscala(db, quem, todos)).ministerios.map((m) => m.nome);
+
+  async function pessoa(email: string, papelGlobal: Ator["papelGlobal"], lidera: number[] = []) {
+    const [u] = await db
+      .insert(schema.usuarios)
+      .values({ igrejaId: igreja, nome: email, email, senhaHash: "x", papelGlobal })
+      .returning();
+    for (const ministerioId of lidera) {
+      await db.insert(schema.membrosMinisterio).values({ igrejaId: igreja, usuarioId: u.id, ministerioId, papel: "lider", status: "aprovado" });
+    }
+    return ator(u.id, papelGlobal);
+  }
+
+  beforeAll(async () => {
+    [{ id: igreja }] = await db.insert(schema.igrejas).values({ nome: "Escopo" }).returning();
+    [{ id: a }, { id: b }] = await db
+      .insert(schema.ministerios)
+      .values([
+        { igrejaId: igreja, nome: "A" },
+        { igrejaId: igreja, nome: "B" },
+      ])
+      .returning();
+    [{ id: arquivado }] = await db.insert(schema.ministerios).values({ igrejaId: igreja, nome: "Velho", arquivadoEm: new Date() }).returning();
+  });
+
+  it("não admin: só os que lidera, mesmo com todos", async () => {
+    const l = await pessoa("lider-a@x.com", "voluntario", [a]);
+    expect(await nomes(l)).toEqual(["A"]);
+    expect(await nomes(l, true)).toEqual(["A"]);
+    const dois = await pessoa("lider-ab@x.com", "voluntario", [a, b]);
+    expect(await nomes(dois)).toEqual(["A", "B"]);
+  });
+
+  it("líder global sem vínculo aprovado não vê nenhum", async () => {
+    expect(await nomes(await pessoa("global@x.com", "lider"))).toEqual([]);
+  });
+
+  it("admin líder de A vê só A; com todos vê todos; filtrado marca a chave", async () => {
+    const adm = await pessoa("admin-a@x.com", "admin", [a]);
+    expect(await ministeriosDaEscala(db, adm)).toMatchObject({ filtrado: true, lideraAlgo: true });
+    expect(await nomes(adm)).toEqual(["A"]);
+    expect(await nomes(adm, true)).toEqual(["A", "B"]);
+  });
+
+  it("admin sem liderança, ou só de ministério arquivado, vê todos e sem chave", async () => {
+    const livre = await pessoa("admin-livre@x.com", "admin");
+    expect(await nomes(livre)).toEqual(["A", "B"]);
+    expect((await ministeriosDaEscala(db, livre)).lideraAlgo).toBe(false);
+    const velho = await pessoa("admin-velho@x.com", "admin", [arquivado]);
+    expect(await nomes(velho)).toEqual(["A", "B"]);
+    expect((await ministeriosDaEscala(db, velho)).lideraAlgo).toBe(false);
+  });
+
+  it("querTodos aceita só o texto 1 e só para admin", () => {
+    const adm = ator(1, "admin");
+    const nao = ator(2, "lider");
+    expect(querTodos("1", adm)).toBe(true);
+    expect(querTodos("1", nao)).toBe(false);
+    expect(querTodos(["1"], adm)).toBe(false);
+    expect(querTodos("true", adm)).toBe(false);
+    expect(querTodos(undefined, adm)).toBe(false);
   });
 });

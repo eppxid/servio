@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import * as t from "@/db/schema";
 import { temPapel, type AnyDb } from "@/lib/auth-core";
-import { ErroEscala } from "@/lib/escala/nucleo";
+import { ErroEscala, ministeriosDaEscala } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 
 export type StatusPreenchimento = "completo" | "faltando" | "sem_escala";
@@ -348,11 +348,15 @@ export async function definirVagasDoCulto(
   }
 }
 
-/** Preenchimento do mês ('YYYY-MM', fuso de São Paulo) por evento e por ministério que o ator lidera. */
+/**
+ * Preenchimento do mês ('YYYY-MM', fuso de São Paulo) por evento e por ministério que o ator lidera.
+ * O admin que lidera algo vê só os dele, a não ser que passe `todos`.
+ */
 export async function preenchimentoDoMes(
   db: AnyDb,
   ator: Ator,
   mes: string,
+  todos = false,
 ): Promise<PreenchimentoEvento[]> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes)) throw new RangeError("Mês inválido");
   if (!(await temPapel(db, ator, "lider"))) throw new ErroAcesso();
@@ -363,27 +367,7 @@ export async function preenchimentoDoMes(
   const proximo = m === 12 ? `${ano + 1}-01` : `${ano}-${String(m + 1).padStart(2, "0")}`;
   const ate = new Date(`${proximo}-01T00:00:00-03:00`);
 
-  const ministerios =
-    ator.papelGlobal === "admin"
-      ? await db
-          .select({ id: t.ministerios.id, nome: t.ministerios.nome })
-          .from(t.ministerios)
-          .where(and(eq(t.ministerios.igrejaId, ator.igrejaId), isNull(t.ministerios.arquivadoEm)))
-          .orderBy(asc(t.ministerios.nome))
-      : await db
-          .select({ id: t.ministerios.id, nome: t.ministerios.nome })
-          .from(t.membrosMinisterio)
-          .innerJoin(t.ministerios, eq(t.ministerios.id, t.membrosMinisterio.ministerioId))
-          .where(
-            and(
-              eq(t.membrosMinisterio.usuarioId, ator.id),
-              eq(t.membrosMinisterio.igrejaId, ator.igrejaId),
-              eq(t.membrosMinisterio.papel, "lider"),
-              eq(t.membrosMinisterio.status, "aprovado"),
-              isNull(t.ministerios.arquivadoEm),
-            ),
-          )
-          .orderBy(asc(t.ministerios.nome));
+  const { ministerios } = await ministeriosDaEscala(db, ator, todos);
   if (ministerios.length === 0) return [];
 
   const evs = await db

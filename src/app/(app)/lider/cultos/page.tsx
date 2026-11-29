@@ -6,18 +6,24 @@ import { hojeIso } from "@/components/app/calendario-grade";
 import { db } from "@/db";
 import { exigirUsuario } from "@/lib/auth";
 import type { AnyDb } from "@/lib/auth-core";
+import { ministeriosDaEscala, querTodos } from "@/lib/escala/nucleo";
 import { FUSO, dataLocal } from "@/lib/recorrencia";
 import { preenchimentoDoMes } from "@/lib/vagas/nucleo";
 import { CalendarioCultos, type CultoDoMes } from "./CalendarioCultos";
 
 export const dynamic = "force-dynamic";
 
-export default async function Cultos({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
+export default async function Cultos({ searchParams }: { searchParams: Promise<{ mes?: string; todos?: string | string[] }> }) {
   const usuario = await exigirUsuario();
   const admin = usuario.papelGlobal === "admin";
-  const { mes: pedido } = await searchParams;
+  const { mes: pedido, todos: pedidoTodos } = await searchParams;
+  const todos = querTodos(pedidoTodos, usuario);
   const mes = pedido && /^\d{4}-(0[1-9]|1[0-2])$/.test(pedido) ? pedido : hojeIso().slice(0, 7);
-  const eventos = await preenchimentoDoMes(db() as unknown as AnyDb, usuario, mes);
+  const banco = db() as unknown as AnyDb;
+  const [eventos, { lideraAlgo }] = await Promise.all([
+    preenchimentoDoMes(banco, usuario, mes, todos),
+    ministeriosDaEscala(banco, usuario, todos),
+  ]);
   const cultos: CultoDoMes[] = eventos.map((e) => ({
     eventoId: e.eventoId,
     titulo: e.titulo,
@@ -34,11 +40,16 @@ export default async function Cultos({ searchParams }: { searchParams: Promise<{
   return (
     <div className="tela">
       <Cabecalho eyebrow="Modo líder" titulo="Cultos">
+        {admin && lideraAlgo && (
+          <Link href={todos ? `/lider/cultos?mes=${mes}` : `/lider/cultos?mes=${mes}&todos=1`} className="tbtn tbtn--soft">
+            {todos ? "Só os meus" : "Ver todos os ministérios"}
+          </Link>
+        )}
         <Link href="/lider/tipos" className="tbtn tbtn--soft">
           Tipos de culto
         </Link>
       </Cabecalho>
-      <CalendarioCultos mes={mes} cultos={cultos}>
+      <CalendarioCultos mes={mes} cultos={cultos} todos={todos}>
         {admin && (
           <AcaoPrincipal href="/eventos/novo" icone="adicionar">
             Novo culto

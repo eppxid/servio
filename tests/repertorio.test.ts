@@ -14,6 +14,7 @@ import {
   linksDoEvento,
   listarRepertorio,
   moverMusica,
+  repertorioDoCard,
 } from "@/lib/repertorio/nucleo";
 
 describe("links do repertório", () => {
@@ -164,5 +165,84 @@ describe("repertório do evento", () => {
   it("link do evento aparece só para quem tem acesso", async () => {
     expect((await linksDoEvento(db, escalado, eventoId)).map((l) => l.ministerio)).toEqual(["Louvor"]);
     expect(await linksDoEvento(db, foraDaEscala, eventoId)).toEqual([]);
+  });
+});
+
+describe("repertório compartilhado no culto", () => {
+  async function culto(titulo: string, dia: number) {
+    const [e] = await db
+      .insert(schema.eventos)
+      .values({ igrejaId, titulo, inicio: new Date(Date.UTC(2027, 0, dia, 22)) })
+      .returning();
+    return e.id;
+  }
+  async function escalaDe(ev: number, ministerio: number, status: "rascunho" | "publicada") {
+    const [e] = await db.insert(schema.escalas).values({ igrejaId, eventoId: ev, ministerioId: ministerio, status }).returning();
+    return e.id;
+  }
+  async function ministerio(nome: string, liderDele?: Ator) {
+    const [m] = await db.insert(schema.ministerios).values({ igrejaId, nome }).returning();
+    const [f] = await db.insert(schema.funcoes).values({ igrejaId, ministerioId: m.id, nome: "Técnico" }).returning();
+    if (liderDele) {
+      await db.insert(schema.membrosMinisterio).values({ igrejaId, usuarioId: liderDele.id, ministerioId: m.id, papel: "lider", status: "aprovado" });
+    }
+    return { id: m.id, funcaoId: f.id };
+  }
+  async function escalar(escalaId: number, funcaoId: number, quem: Ator) {
+    await db.insert(schema.escalaItens).values({ igrejaId, escalaId, funcaoId, usuarioId: quem.id });
+  }
+
+  it("líder de outro ministério do culto lê em rascunho, mas não edita", async () => {
+    const midia = await ministerio("Mídia 2", liderOutro);
+    const ev = await culto("Culto rascunho", 3);
+    await escalaDe(ev, ministerioId, "rascunho");
+    await escalaDe(ev, midia.id, "rascunho");
+    await incluirMusica(db, lider, ev, ministerioId, { titulo: "Só do Louvor" });
+
+    const lido = await listarRepertorio(db, liderOutro, ev, ministerioId);
+    expect(lido.lider).toBe(false);
+    expect(lido.itens.map((i) => i.titulo)).toEqual(["Só do Louvor"]);
+    await expect(incluirMusica(db, liderOutro, ev, ministerioId, { titulo: "X" })).rejects.toBeInstanceOf(ErroAcesso);
+    expect((await linksDoEvento(db, liderOutro, ev)).map((l) => [l.ministerio, l.lider])).toEqual([["Louvor", false], ["Mídia 2", true]]);
+  });
+
+  it("líder de ministério sem escala no culto e voluntário em rascunho recebem 403", async () => {
+    const kids = await usuario(igrejaId, "kids@x.com");
+    await ministerio("Kids", kids);
+    const ev = await culto("Culto sem Kids", 4);
+    await escalaDe(ev, ministerioId, "rascunho");
+    await expect(listarRepertorio(db, kids, ev, ministerioId)).rejects.toBeInstanceOf(ErroAcesso);
+    expect(await linksDoEvento(db, kids, ev)).toEqual([]);
+  });
+
+  it("voluntário da Mídia em escala publicada lê o repertório do Louvor", async () => {
+    const midia = await ministerio("Mídia 3");
+    const vol = await usuario(igrejaId, "midia-vol@x.com");
+    const ev = await culto("Culto publicado", 10);
+    await escalaDe(ev, ministerioId, "publicada");
+    const escalaMidia = await escalaDe(ev, midia.id, "publicada");
+    await escalar(escalaMidia, midia.funcaoId, vol);
+    await incluirMusica(db, lider, ev, ministerioId, { titulo: "Louvor 1" });
+    expect((await listarRepertorio(db, vol, ev, ministerioId)).itens).toHaveLength(1);
+  });
+
+  it("card da agenda: sem repertório próprio aponta o do Louvor, só se publicado", async () => {
+    const midia = await ministerio("Mídia 4");
+    const vol = await usuario(igrejaId, "midia-card@x.com");
+    const publicado = await culto("Culto card", 17);
+    await escalaDe(publicado, ministerioId, "publicada");
+    const escalaMidia = await escalaDe(publicado, midia.id, "publicada");
+    await escalar(escalaMidia, midia.funcaoId, vol);
+    await incluirMusica(db, lider, publicado, ministerioId, { titulo: "A" });
+    await incluirMusica(db, lider, publicado, ministerioId, { titulo: "B" });
+    const card = await repertorioDoCard(db, vol, [escalaMidia]);
+    expect(card.get(escalaMidia)).toEqual({ eventoId: publicado, ministerioId, ministerio: "Louvor", musicas: 2 });
+
+    const rascunho = await culto("Culto card rascunho", 24);
+    await escalaDe(rascunho, ministerioId, "rascunho");
+    const escalaMidia2 = await escalaDe(rascunho, midia.id, "publicada");
+    await escalar(escalaMidia2, midia.funcaoId, vol);
+    await incluirMusica(db, lider, rascunho, ministerioId, { titulo: "C" });
+    expect((await repertorioDoCard(db, vol, [escalaMidia2])).has(escalaMidia2)).toBe(false);
   });
 });

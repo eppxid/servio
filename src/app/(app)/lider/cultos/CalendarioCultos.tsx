@@ -50,10 +50,13 @@ function Pilula({ m, completa }: { m: CultoDoMes["ministerios"][number]; complet
 export function CalendarioCultos({
   mes,
   cultos,
+  todos = false,
   children,
 }: {
   mes: string;
   cultos: CultoDoMes[];
+  /** Admin vendo todos os ministérios: o parâmetro segue nos links. */
+  todos?: boolean;
   /** Ação principal: fica sob a lista "Próximos" (coluna da direita no desktop). */
   children?: React.ReactNode;
 }) {
@@ -91,7 +94,7 @@ export function CalendarioCultos({
     <div className="duas-colunas">
       <Calendario
         mes={mes}
-        aoMudarMes={(novo) => router.push(`/lider/cultos?mes=${novo}`)}
+        aoMudarMes={(novo) => router.push(`/lider/cultos?mes=${novo}${todos ? "&todos=1" : ""}`)}
         dias={dias}
         selecionado={dia}
         aoEscolherDia={(d) => {
@@ -134,7 +137,7 @@ export function CalendarioCultos({
             </p>
           ) : (
             lista.map((c) => (
-              <Link key={c.eventoId} href={`/lider/cultos/${c.eventoId}`} className={estilo.culto}>
+              <Link key={c.eventoId} href={`/lider/cultos/${c.eventoId}${todos ? "?todos=1" : ""}`} className={estilo.culto}>
                 <span className={estilo.data}>
                   <b>{Number(c.data.slice(8))}</b>
                   <span>{SEMANA[new Date(`${c.data}T12:00:00Z`).getUTCDay()]}</span>

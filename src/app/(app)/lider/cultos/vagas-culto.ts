@@ -1,7 +1,7 @@
 import { and, asc, count, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import * as t from "@/db/schema";
 import { temPapel, type AnyDb } from "@/lib/auth-core";
-import { dadosMontagem, ErroEscala, ministeriosDoLider, limitesDoMes } from "@/lib/escala/nucleo";
+import { dadosMontagem, ErroEscala, ministeriosDaEscala, ministeriosDoLider, limitesDoMes } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 import { notificar } from "@/lib/notificar";
 import { dataLocal } from "@/lib/recorrencia";
@@ -55,17 +55,22 @@ export interface MinisterioCulto {
 export interface DadosCulto {
   evento: { id: number; titulo: string; inicio: Date; fim: Date | null; recorrenciaId: number | null };
   ministerios: MinisterioCulto[];
+  /** O ator é admin e lidera algum ministério: a tela oferece a chave "Ver todos". */
+  lideraAlgo: boolean;
 }
 
-/** Tudo que a tela do culto precisa: por ministério que o ator lidera, as vagas e quem pode ocupá-las. */
-export async function dadosCulto(db: AnyDb, ator: Ator, eventoId: number): Promise<DadosCulto> {
+/**
+ * Tudo que a tela do culto precisa: por ministério que o ator lidera, as vagas e quem pode ocupá-las.
+ * O admin que lidera algo vê só os dele, a não ser que passe `todos`.
+ */
+export async function dadosCulto(db: AnyDb, ator: Ator, eventoId: number, todos = false): Promise<DadosCulto> {
   const [evento] = await db
     .select()
     .from(t.eventos)
     .where(and(eq(t.eventos.id, eventoId), eq(t.eventos.igrejaId, ator.igrejaId)))
     .limit(1);
   if (!evento) throw new ErroAcesso();
-  const meus = await ministeriosDoLider(db, ator);
+  const { ministerios: meus, lideraAlgo } = await ministeriosDaEscala(db, ator, todos);
   if (meus.length === 0) throw new ErroAcesso();
 
   // Escalas do mês por pessoa (contagem exibida ao escolher).
@@ -161,6 +166,7 @@ export async function dadosCulto(db: AnyDb, ator: Ator, eventoId: number): Promi
       recorrenciaId: evento.recorrenciaId,
     },
     ministerios,
+    lideraAlgo,
   };
 }
 

@@ -7,7 +7,7 @@ import * as schema from "@/db/schema";
 import type { AnyDb } from "@/lib/auth-core";
 import { ErroEscala } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
-import { criarVagasDosEventos, salvarModeloVagas } from "@/lib/vagas/nucleo";
+import { criarVagasDosEventos, preenchimentoDoMes, salvarModeloVagas } from "@/lib/vagas/nucleo";
 import { aprovarEEscalar, ajustarCultosAoModelo, dadosCulto, preencherVaga, publicarCulto } from "./vagas-culto";
 
 vi.mock("@/lib/notificar", () => ({ notificar: vi.fn(async () => {}) }));
@@ -227,5 +227,31 @@ describe("desfazer remoção e recomendação de função", () => {
 
   it("quem não lidera o ministério não aprova", async () => {
     await expect(aprovarEEscalar(db, outroLider, eventoId, midia, 1, transmissao)).rejects.toBeInstanceOf(ErroAcesso);
+  });
+});
+
+describe("admin que lidera só um ministério", () => {
+  let admin: Ator;
+  beforeAll(async () => {
+    const [u] = await db
+      .insert(schema.usuarios)
+      .values({ igrejaId, nome: "admin", email: "admin@x.com", senhaHash: "x", papelGlobal: "admin" })
+      .returning();
+    admin = { id: u.id, igrejaId, papelGlobal: "admin" } as Ator;
+    await membro(admin, outro, "lider");
+  });
+
+  it("preenchimentoDoMes traz só o ministério dele; com todos traz também a Mídia", async () => {
+    const nomes = async (todos?: boolean) =>
+      (await preenchimentoDoMes(db, admin, "2099-03", todos)).find((e) => e.eventoId === eventoId)!.ministerios.map((m) => m.nome);
+    expect(await nomes()).toEqual(["Louvor"]);
+    expect(await nomes(true)).toEqual(["Louvor", "Mídia"]);
+  });
+
+  it("dadosCulto mostra só o Louvor; com todos mostra os dois", async () => {
+    const so = await dadosCulto(db, admin, eventoId);
+    expect(so.ministerios.map((m) => m.nome)).toEqual(["Louvor"]);
+    expect(so.lideraAlgo).toBe(true);
+    expect((await dadosCulto(db, admin, eventoId, true)).ministerios.map((m) => m.nome)).toEqual(["Louvor", "Mídia"]);
   });
 });
