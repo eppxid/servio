@@ -8,7 +8,7 @@ import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso, ministerioDaIgreja } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
-import { urlBusca, urlEmbed } from "@/lib/repertorio/links";
+import { NOME, PROVEDORES, urlBusca, urlEmbed, type Servico } from "@/lib/repertorio/links";
 import {
   eventosParaCopiar,
   linkWhatsAppTexto,
@@ -16,12 +16,13 @@ import {
   textoRepertorio,
 } from "@/lib/repertorio/nucleo";
 import { copiarAcao, editarAcao, excluirAcao, incluirAcao, moverAcao } from "./acoes";
+import { LinksMusica } from "./LinksMusica";
 import { Player } from "./Player";
 import { Cabecalho } from "@/components/Cabecalho";
 
 export const dynamic = "force-dynamic";
 
-function Campos({ v }: { v?: { titulo: string; artista: string | null; tom: string | null; linkSpotify: string | null; linkDeezer: string | null; linkCifra: string | null; observacao: string | null } }) {
+function Campos({ v }: { v?: { titulo: string; artista: string | null; tom: string | null; observacao: string | null; links: { provedor: Servico; url: string }[] } }) {
   return (
     <div className="space-y-2">
       <input name="titulo" defaultValue={v?.titulo} placeholder="Título" required maxLength={200} autoComplete="off" className="campo" />
@@ -29,9 +30,7 @@ function Campos({ v }: { v?: { titulo: string; artista: string | null; tom: stri
         <input name="artista" defaultValue={v?.artista ?? ""} placeholder="Artista" maxLength={200} autoComplete="off" className="campo col-span-2" />
         <input name="tom" defaultValue={v?.tom ?? ""} placeholder="Tom" maxLength={10} autoComplete="off" className="campo" />
       </div>
-      <input name="linkSpotify" defaultValue={v?.linkSpotify ?? ""} placeholder="Link do Spotify" inputMode="url" autoCapitalize="none" autoComplete="off" className="campo" />
-      <input name="linkDeezer" defaultValue={v?.linkDeezer ?? ""} placeholder="Link do Deezer" inputMode="url" autoCapitalize="none" autoComplete="off" className="campo" />
-      <input name="linkCifra" defaultValue={v?.linkCifra ?? ""} placeholder="Link do Cifra Club" inputMode="url" autoCapitalize="none" autoComplete="off" className="campo" />
+      <LinksMusica iniciais={v?.links} />
       <input name="observacao" defaultValue={v?.observacao ?? ""} placeholder="Observação" maxLength={500} autoComplete="off" className="campo" />
     </div>
   );
@@ -96,13 +95,11 @@ export default async function Repertorio({
       ) : (
         <ol className="grid items-start gap-4 md:grid-cols-2">
           {r.itens.map((i, n) => {
-            const spotify = urlEmbed("spotify", i.linkSpotify);
-            const deezer = urlEmbed("deezer", i.linkDeezer);
-            const links = [
-              ["Spotify", i.linkSpotify, urlBusca("spotify", i.titulo, i.artista)],
-              ["Deezer", i.linkDeezer, urlBusca("deezer", i.titulo, i.artista)],
-              ["Cifra Club", i.linkCifra, urlBusca("cifra", i.titulo, i.artista)],
-            ] as const;
+            const url = (p: Servico) => i.links.find((l) => l.provedor === p)?.url ?? null;
+            const embeds = (["spotify", "deezer", "youtube"] as const).flatMap((p) => {
+              const e = urlEmbed(p, url(p));
+              return e ? [{ provedor: p, url: e }] : [];
+            });
             return (
               <li key={i.id} className="card space-y-2">
                 <div>
@@ -114,13 +111,13 @@ export default async function Repertorio({
                   {i.observacao && <p className="text-xs text-muted">{i.observacao}</p>}
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                  {links.map(([nome, link, busca]) => (
-                    <a key={nome} href={link ?? busca} target="_blank" rel="noopener noreferrer" className="link">
-                      {link ? nome : `Buscar no ${nome}`}
+                  {PROVEDORES.map((p) => (
+                    <a key={p} href={url(p) ?? urlBusca(p, i.titulo, i.artista)} target="_blank" rel="noopener noreferrer" className="link">
+                      {url(p) ? NOME[p] : `Buscar no ${NOME[p]}`}
                     </a>
                   ))}
                 </div>
-                {(spotify || deezer) && <Player spotify={spotify} deezer={deezer} />}
+                {embeds.length > 0 && <Player embeds={embeds} />}
                 {r.lider && (
                   <div className="space-y-2 border-t border-line pt-2">
                     <div className="grid grid-cols-3 gap-2">

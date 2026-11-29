@@ -12,6 +12,7 @@ import {
   ErroRepertorio,
   excluirMusica,
   incluirMusica,
+  linksDoFormulario,
   moverMusica,
   type DadosMusica,
 } from "@/lib/repertorio/nucleo";
@@ -25,9 +26,10 @@ function dados(f: FormData): DadosMusica {
     titulo: texto(f, "titulo"),
     artista: texto(f, "artista"),
     tom: texto(f, "tom"),
-    linkSpotify: texto(f, "linkSpotify"),
-    linkDeezer: texto(f, "linkDeezer"),
-    linkCifra: texto(f, "linkCifra"),
+    links: linksDoFormulario(
+      f.getAll("linkProvedor").map(String),
+      f.getAll("linkUrl").map(String),
+    ),
     observacao: texto(f, "observacao"),
   };
 }

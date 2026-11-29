@@ -7,7 +7,7 @@ const csp = [
   "img-src 'self' data: blob:",
   "connect-src 'self'",
   // Só os players embutidos do repertório (tarefa 010).
-  "frame-src https://open.spotify.com https://widget.deezer.com",
+  "frame-src https://open.spotify.com https://widget.deezer.com https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

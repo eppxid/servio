@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, inArray, lt, max, ne, sql } from "drizzle-orm";
 import * as t from "@/db/schema";
-import { repertorioItens } from "@/db/schema-repertorio";
+import { repertorioItens, repertorioLinks } from "@/db/schema-repertorio";
 import { type AnyDb } from "@/lib/auth-core";
 import { ministeriosLiderados } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
-import { validarLink } from "./links";
+import { NOME, PROVEDORES, validarLink, type Servico } from "./links";
 
 export class ErroRepertorio extends Error {}
 
@@ -12,10 +12,17 @@ export interface DadosMusica {
   titulo: string;
   artista?: string;
   tom?: string;
-  linkSpotify?: string;
-  linkDeezer?: string;
-  linkCifra?: string;
+  /** Um link por provedor, no máximo `MAX_LINKS`. `provedor` vem do formulário, por isso é validado em `limpar`. */
+  links?: { provedor: string; url: string }[];
   observacao?: string;
+}
+
+const MAX_LINKS = PROVEDORES.length;
+
+/** Junta os campos repetidos `linkProvedor`/`linkUrl` do formulário (mesma posição = mesma linha). */
+export function linksDoFormulario(provedores: string[], urls: string[]) {
+  if (provedores.length !== urls.length) throw new ErroRepertorio("Links inválidos");
+  return provedores.map((provedor, i) => ({ provedor, url: urls[i] }));
 }
 
 export interface Acesso {
@@ -82,27 +89,58 @@ export async function listarRepertorio(db: AnyDb, ator: Ator, eventoId: number, 
     .from(repertorioItens)
     .where(and(eq(repertorioItens.escalaId, acesso.escalaId), eq(repertorioItens.igrejaId, ator.igrejaId)))
     .orderBy(asc(repertorioItens.ordem), asc(repertorioItens.id));
-  return { ...acesso, itens };
+  const links = await linksDosItens(db, ator.igrejaId, itens.map((i) => i.id));
+  return { ...acesso, itens: itens.map((i) => ({ ...i, links: links.get(i.id) ?? [] })) };
+}
+
+type LinkMusica = { provedor: Servico; url: string };
+
+/** Links de vários itens numa consulta só, na ordem de exibição de `PROVEDORES`. */
+async function linksDosItens(db: AnyDb, igrejaId: number, itemIds: number[]) {
+  const mapa = new Map<number, LinkMusica[]>();
+  if (itemIds.length === 0) return mapa;
+  const linhas = await db
+    .select({ itemId: repertorioLinks.itemId, provedor: repertorioLinks.provedor, url: repertorioLinks.url })
+    .from(repertorioLinks)
+    .where(and(eq(repertorioLinks.igrejaId, igrejaId), inArray(repertorioLinks.itemId, itemIds)));
+  for (const l of linhas) mapa.set(l.itemId, [...(mapa.get(l.itemId) ?? []), { provedor: l.provedor, url: l.url }]);
+  for (const lista of mapa.values()) lista.sort((a, b) => PROVEDORES.indexOf(a.provedor) - PROVEDORES.indexOf(b.provedor));
+  return mapa;
 }
 
 function limpar(d: DadosMusica) {
   const titulo = d.titulo.trim();
   if (!titulo) throw new ErroRepertorio("Informe o título da música");
   const corte = (v: string | undefined, limite: number) => v?.trim().slice(0, limite) || null;
-  const link = (s: "spotify" | "deezer" | "cifra", v: string | undefined) => {
-    const r = validarLink(s, v ?? "");
+  const preenchidos = (d.links ?? []).filter((l) => l.url.trim());
+  if (preenchidos.some((l) => !PROVEDORES.includes(l.provedor as Servico))) throw new ErroRepertorio("Links inválidos");
+  const vistos = new Set<string>();
+  for (const l of preenchidos) {
+    if (vistos.has(l.provedor)) throw new ErroRepertorio(`Só um link do ${NOME[l.provedor as Servico]} por música`);
+    vistos.add(l.provedor);
+  }
+  if (preenchidos.length > MAX_LINKS) throw new ErroRepertorio(`No máximo ${MAX_LINKS} links por música`);
+  const links = preenchidos.map((l) => {
+    const r = validarLink(l.provedor as Servico, l.url);
     if (!r.ok) throw new ErroRepertorio(r.erro);
-    return r.url;
-  };
+    return { provedor: l.provedor as Servico, url: r.url as string };
+  });
   return {
-    titulo: titulo.slice(0, 200),
-    artista: corte(d.artista, 200),
-    tom: corte(d.tom, 10),
-    linkSpotify: link("spotify", d.linkSpotify),
-    linkDeezer: link("deezer", d.linkDeezer),
-    linkCifra: link("cifra", d.linkCifra),
-    observacao: corte(d.observacao, 500),
+    item: {
+      titulo: titulo.slice(0, 200),
+      artista: corte(d.artista, 200),
+      tom: corte(d.tom, 10),
+      observacao: corte(d.observacao, 500),
+    },
+    links,
   };
+}
+
+async function gravarLinks(db: AnyDb, igrejaId: number, itemId: number, links: LinkMusica[]) {
+  if (links.length === 0) return;
+  await db
+    .insert(repertorioLinks)
+    .values(links.map((l, i) => ({ igrejaId, itemId, provedor: l.provedor, url: l.url, ordem: i + 1 })));
 }
 
 async function exigirEdicao(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number) {
@@ -113,14 +151,18 @@ async function exigirEdicao(db: AnyDb, ator: Ator, eventoId: number, ministerioI
 
 export async function incluirMusica(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number, dados: DadosMusica) {
   const { escalaId } = await exigirEdicao(db, ator, eventoId, ministerioId);
-  const valores = limpar(dados);
-  const [{ m }] = await db
-    .select({ m: max(repertorioItens.ordem) })
-    .from(repertorioItens)
-    .where(eq(repertorioItens.escalaId, escalaId));
-  await db
-    .insert(repertorioItens)
-    .values({ igrejaId: ator.igrejaId, escalaId, ordem: (m ?? 0) + 1, criadoPor: ator.id, ...valores });
+  const { item, links } = limpar(dados);
+  await db.transaction(async (tx) => {
+    const [{ m }] = await tx
+      .select({ m: max(repertorioItens.ordem) })
+      .from(repertorioItens)
+      .where(eq(repertorioItens.escalaId, escalaId));
+    const [novo] = await tx
+      .insert(repertorioItens)
+      .values({ igrejaId: ator.igrejaId, escalaId, ordem: (m ?? 0) + 1, criadoPor: ator.id, ...item })
+      .returning({ id: repertorioItens.id });
+    await gravarLinks(tx, ator.igrejaId, novo.id, links);
+  });
 }
 
 async function itemDaEscala(db: AnyDb, escalaId: number, itemId: number) {
@@ -143,7 +185,12 @@ export async function editarMusica(
 ) {
   const { escalaId } = await exigirEdicao(db, ator, eventoId, ministerioId);
   await itemDaEscala(db, escalaId, itemId);
-  await db.update(repertorioItens).set(limpar(dados)).where(eq(repertorioItens.id, itemId));
+  const { item, links } = limpar(dados);
+  await db.transaction(async (tx) => {
+    await tx.update(repertorioItens).set(item).where(eq(repertorioItens.id, itemId));
+    await tx.delete(repertorioLinks).where(eq(repertorioLinks.itemId, itemId));
+    await gravarLinks(tx, ator.igrejaId, itemId, links);
+  });
 }
 
 export async function excluirMusica(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number, itemId: number) {
@@ -237,26 +284,30 @@ export async function copiarRepertorio(
     .where(eq(repertorioItens.escalaId, origem.id))
     .orderBy(asc(repertorioItens.ordem), asc(repertorioItens.id));
   if (itens.length === 0) throw new ErroRepertorio("O evento escolhido não tem repertório");
-  const [{ m }] = await db
-    .select({ m: max(repertorioItens.ordem) })
-    .from(repertorioItens)
-    .where(eq(repertorioItens.escalaId, escalaId));
-  let ordem = m ?? 0;
-  for (const i of itens) {
-    await db.insert(repertorioItens).values({
-      igrejaId: ator.igrejaId,
-      escalaId,
-      ordem: ++ordem,
-      titulo: i.titulo,
-      artista: i.artista,
-      tom: i.tom,
-      linkSpotify: i.linkSpotify,
-      linkDeezer: i.linkDeezer,
-      linkCifra: i.linkCifra,
-      observacao: i.observacao,
-      criadoPor: ator.id,
-    });
-  }
+  const links = await linksDosItens(db, ator.igrejaId, itens.map((i) => i.id));
+  await db.transaction(async (tx) => {
+    const [{ m }] = await tx
+      .select({ m: max(repertorioItens.ordem) })
+      .from(repertorioItens)
+      .where(eq(repertorioItens.escalaId, escalaId));
+    let ordem = m ?? 0;
+    for (const i of itens) {
+      const [novo] = await tx
+        .insert(repertorioItens)
+        .values({
+          igrejaId: ator.igrejaId,
+          escalaId,
+          ordem: ++ordem,
+          titulo: i.titulo,
+          artista: i.artista,
+          tom: i.tom,
+          observacao: i.observacao,
+          criadoPor: ator.id,
+        })
+        .returning({ id: repertorioItens.id });
+      await gravarLinks(tx, ator.igrejaId, novo.id, links.get(i.id) ?? []);
+    }
+  });
   return itens.length;
 }
 

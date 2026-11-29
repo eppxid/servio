@@ -1,34 +1,42 @@
 "use client";
 
 import { useState } from "react";
+import { NOME, type Servico } from "@/lib/repertorio/links";
 
-/** Player embutido: o iframe só entra na página depois do toque em "Ouvir". */
-export function Player({ spotify, deezer }: { spotify: string | null; deezer: string | null }) {
-  const [aberto, setAberto] = useState<"spotify" | "deezer" | null>(null);
-  const url = aberto === "spotify" ? spotify : aberto === "deezer" ? deezer : null;
+type Embutivel = Extract<Servico, "spotify" | "deezer" | "youtube">;
+
+/** Player embutido: o iframe só entra na página depois do toque no botão. */
+export function Player({ embeds }: { embeds: { provedor: Embutivel; url: string }[] }) {
+  const [aberto, setAberto] = useState<Embutivel | null>(null);
+  const atual = embeds.find((e) => e.provedor === aberto);
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2">
-        {spotify && (
-          <button type="button" className="btn btn--sm" onClick={() => setAberto(aberto === "spotify" ? null : "spotify")}>
-            Ouvir no Spotify
+        {embeds.map((e) => (
+          <button
+            key={e.provedor}
+            type="button"
+            className="btn btn--sm"
+            onClick={() => setAberto(aberto === e.provedor ? null : e.provedor)}
+          >
+            {e.provedor === "youtube" ? "Ver" : "Ouvir"} no {NOME[e.provedor]}
           </button>
-        )}
-        {deezer && (
-          <button type="button" className="btn btn--sm" onClick={() => setAberto(aberto === "deezer" ? null : "deezer")}>
-            Ouvir no Deezer
-          </button>
-        )}
+        ))}
       </div>
-      {url && (
+      {atual && (
         <iframe
-          src={url}
+          src={atual.url}
           title="Player"
           width="100%"
-          height={aberto === "spotify" ? 152 : 150}
+          height={atual.provedor === "spotify" ? 152 : 150}
           allow="encrypted-media"
+          allowFullScreen={atual.provedor === "youtube"}
           loading="lazy"
-          className="rounded-[var(--r-tile)] border-0"
+          className={
+            atual.provedor === "youtube"
+              ? "aspect-video h-auto rounded-[var(--r-tile)] border-0"
+              : "rounded-[var(--r-tile)] border-0"
+          }
         />
       )}
     </div>
