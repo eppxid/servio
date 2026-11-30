@@ -1,23 +1,14 @@
-import { and, asc, desc, eq, inArray, lt, max, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, lt, max, ne, sql } from "drizzle-orm";
 import * as t from "@/db/schema";
-import { repertorioItens, repertorioLinks } from "@/db/schema-repertorio";
+import { musicas, repertorioItens, repertorioLinks } from "@/db/schema-repertorio";
 import { type AnyDb } from "@/lib/auth-core";
 import { ministeriosLiderados } from "@/lib/escala/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
-import { NOME, PROVEDORES, validarLink, type Servico } from "./links";
+import { acharOuCriarNaBiblioteca, musicaDaBiblioteca } from "./biblioteca";
+import { PROVEDORES } from "./links";
+import { ErroRepertorio, limpar, type DadosMusica, type LinkMusica } from "./validacao";
 
-export class ErroRepertorio extends Error {}
-
-export interface DadosMusica {
-  titulo: string;
-  artista?: string;
-  tom?: string;
-  /** Um link por provedor, no máximo `MAX_LINKS`. `provedor` vem do formulário, por isso é validado em `limpar`. */
-  links?: { provedor: string; url: string }[];
-  observacao?: string;
-}
-
-const MAX_LINKS = PROVEDORES.length;
+export { ErroRepertorio, type DadosMusica };
 
 /** Junta os campos repetidos `linkProvedor`/`linkUrl` do formulário (mesma posição = mesma linha). */
 export function linksDoFormulario(provedores: string[], urls: string[]) {
@@ -85,15 +76,14 @@ export async function exigirAcessoRepertorio(db: AnyDb, ator: Ator, eventoId: nu
 export async function listarRepertorio(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number) {
   const acesso = await exigirAcessoRepertorio(db, ator, eventoId, ministerioId);
   const itens = await db
-    .select()
+    .select({ ...getTableColumns(repertorioItens), bpm: musicas.bpm })
     .from(repertorioItens)
+    .leftJoin(musicas, and(eq(musicas.id, repertorioItens.musicaId), eq(musicas.igrejaId, ator.igrejaId)))
     .where(and(eq(repertorioItens.escalaId, acesso.escalaId), eq(repertorioItens.igrejaId, ator.igrejaId)))
     .orderBy(asc(repertorioItens.ordem), asc(repertorioItens.id));
   const links = await linksDosItens(db, ator.igrejaId, itens.map((i) => i.id));
   return { ...acesso, itens: itens.map((i) => ({ ...i, links: links.get(i.id) ?? [] })) };
 }
-
-type LinkMusica = { provedor: Servico; url: string };
 
 /** Links de vários itens numa consulta só, na ordem de exibição de `PROVEDORES`. */
 async function linksDosItens(db: AnyDb, igrejaId: number, itemIds: number[]) {
@@ -106,34 +96,6 @@ async function linksDosItens(db: AnyDb, igrejaId: number, itemIds: number[]) {
   for (const l of linhas) mapa.set(l.itemId, [...(mapa.get(l.itemId) ?? []), { provedor: l.provedor, url: l.url }]);
   for (const lista of mapa.values()) lista.sort((a, b) => PROVEDORES.indexOf(a.provedor) - PROVEDORES.indexOf(b.provedor));
   return mapa;
-}
-
-function limpar(d: DadosMusica) {
-  const titulo = d.titulo.trim();
-  if (!titulo) throw new ErroRepertorio("Informe o título da música");
-  const corte = (v: string | undefined, limite: number) => v?.trim().slice(0, limite) || null;
-  const preenchidos = (d.links ?? []).filter((l) => l.url.trim());
-  if (preenchidos.some((l) => !PROVEDORES.includes(l.provedor as Servico))) throw new ErroRepertorio("Links inválidos");
-  const vistos = new Set<string>();
-  for (const l of preenchidos) {
-    if (vistos.has(l.provedor)) throw new ErroRepertorio(`Só um link do ${NOME[l.provedor as Servico]} por música`);
-    vistos.add(l.provedor);
-  }
-  if (preenchidos.length > MAX_LINKS) throw new ErroRepertorio(`No máximo ${MAX_LINKS} links por música`);
-  const links = preenchidos.map((l) => {
-    const r = validarLink(l.provedor as Servico, l.url);
-    if (!r.ok) throw new ErroRepertorio(r.erro);
-    return { provedor: l.provedor as Servico, url: r.url as string };
-  });
-  return {
-    item: {
-      titulo: titulo.slice(0, 200),
-      artista: corte(d.artista, 200),
-      tom: corte(d.tom, 10),
-      observacao: corte(d.observacao, 500),
-    },
-    links,
-  };
 }
 
 async function gravarLinks(db: AnyDb, igrejaId: number, itemId: number, links: LinkMusica[]) {
@@ -151,15 +113,30 @@ async function exigirEdicao(db: AnyDb, ator: Ator, eventoId: number, ministerioI
 
 export async function incluirMusica(db: AnyDb, ator: Ator, eventoId: number, ministerioId: number, dados: DadosMusica) {
   const { escalaId } = await exigirEdicao(db, ator, eventoId, ministerioId);
-  const { item, links } = limpar(dados);
   await db.transaction(async (tx) => {
+    // Escolhida na biblioteca: copia de lá e ignora o formulário, menos o tom (o tom do dia).
+    const origem = dados.musicaId === undefined ? null : await musicaDaBiblioteca(tx, ator, ministerioId, dados.musicaId);
+    const { item, links } = limpar(
+      origem
+        ? {
+            titulo: origem.titulo,
+            artista: origem.artista ?? undefined,
+            tom: dados.tom?.trim() || (origem.tom ?? undefined),
+            observacao: origem.observacao ?? undefined,
+            links: origem.links,
+          }
+        : dados,
+    );
+    const musicaId =
+      origem?.id ??
+      (dados.salvarNaBiblioteca ? await acharOuCriarNaBiblioteca(tx, ator, ministerioId, item, links) : null);
     const [{ m }] = await tx
       .select({ m: max(repertorioItens.ordem) })
       .from(repertorioItens)
       .where(eq(repertorioItens.escalaId, escalaId));
     const [novo] = await tx
       .insert(repertorioItens)
-      .values({ igrejaId: ator.igrejaId, escalaId, ordem: (m ?? 0) + 1, criadoPor: ator.id, ...item })
+      .values({ igrejaId: ator.igrejaId, escalaId, ordem: (m ?? 0) + 1, criadoPor: ator.id, ...item, musicaId })
       .returning({ id: repertorioItens.id });
     await gravarLinks(tx, ator.igrejaId, novo.id, links);
   });
@@ -184,10 +161,17 @@ export async function editarMusica(
   dados: DadosMusica,
 ) {
   const { escalaId } = await exigirEdicao(db, ator, eventoId, ministerioId);
-  await itemDaEscala(db, escalaId, itemId);
+  const atual = await itemDaEscala(db, escalaId, itemId);
   const { item, links } = limpar(dados);
+  // Outro título ou artista = outra música: o item deixa de apontar para a biblioteca, que ignora caixa.
+  const chave = (m: { titulo: string; artista: string | null }) =>
+    JSON.stringify([m.titulo, m.artista ?? ""].map((v) => v.trim().toLowerCase()));
+  const outra = chave(item) !== chave(atual);
   await db.transaction(async (tx) => {
-    await tx.update(repertorioItens).set(item).where(eq(repertorioItens.id, itemId));
+    await tx
+      .update(repertorioItens)
+      .set(outra ? { ...item, musicaId: null } : item)
+      .where(eq(repertorioItens.id, itemId));
     await tx.delete(repertorioLinks).where(eq(repertorioLinks.itemId, itemId));
     await gravarLinks(tx, ator.igrejaId, itemId, links);
   });
@@ -302,6 +286,7 @@ export async function copiarRepertorio(
           artista: i.artista,
           tom: i.tom,
           observacao: i.observacao,
+          musicaId: i.musicaId,
           criadoPor: ator.id,
         })
         .returning({ id: repertorioItens.id });

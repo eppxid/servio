@@ -8,6 +8,7 @@ import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso, ministerioDaIgreja } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
+import { listarBiblioteca } from "@/lib/repertorio/biblioteca";
 import { NOME, PROVEDORES, urlBusca, urlEmbed, type Servico } from "@/lib/repertorio/links";
 import {
   eventosParaCopiar,
@@ -46,6 +47,18 @@ export default async function Repertorio({
     ministerioDaIgreja(banco, ator.igrejaId, ministerioId),
     r.lider ? eventosParaCopiar(banco, ator, eventoId, ministerioId) : Promise.resolve([]),
   ]);
+  // Só quem edita vê a biblioteca; ministério arquivado não tem. Só vão ao navegador os campos do formulário.
+  const biblioteca =
+    r.lider && ministerio && !ministerio.arquivadoEm
+      ? (await listarBiblioteca(banco, ator, ministerioId)).map(({ id, titulo, artista, tom, observacao, links }) => ({
+          id,
+          titulo,
+          artista,
+          tom,
+          observacao,
+          links,
+        }))
+      : undefined;
   const { erro, ok } = await searchParams;
   const nomeMinisterio = ministerio?.nome ?? "";
   const whatsapp = r.itens.length
@@ -65,6 +78,11 @@ export default async function Repertorio({
         eyebrow={`${evento.titulo} · ${formatInTimeZone(evento.inicio, FUSO, "dd/MM/yyyy HH:mm")}`}
         titulo={`Repertório · ${nomeMinisterio}`}
       >
+        {biblioteca && (
+          <Link href={`/lider/musicas?ministerio=${ministerioId}`} className="btn">
+            Biblioteca de músicas
+          </Link>
+        )}
         <Link href={r.lider || r.liderNoEvento ? `/lider/cultos/${eventoId}` : `/agenda`} className="btn">
           ← Voltar
         </Link>
@@ -92,6 +110,7 @@ export default async function Repertorio({
                   <p className="font-semibold">
                     {n + 1}. {i.titulo}
                     {i.tom && <span className="chip chip--plain ml-2">Tom {i.tom}</span>}
+                    {i.bpm !== null && <span className="chip chip--plain ml-2">BPM {i.bpm}</span>}
                   </p>
                   {i.artista && <p className="text-sm text-muted">{i.artista}</p>}
                   {i.observacao && <p className="text-xs text-muted">{i.observacao}</p>}
@@ -130,7 +149,10 @@ export default async function Repertorio({
                       <summary className="btn btn--sm cursor-pointer">Editar</summary>
                       <form action={editarAcao} className="mt-2 space-y-2">
                         {oculto(i.id)}
-                        <FormMusica v={{ titulo: i.titulo, artista: i.artista, tom: i.tom, observacao: i.observacao, links: i.links }} />
+                        <FormMusica
+                          key={JSON.stringify([i.titulo, i.artista, i.tom, i.observacao, i.links])}
+                          v={{ titulo: i.titulo, artista: i.artista, tom: i.tom, observacao: i.observacao, links: i.links }}
+                        />
                         <button className="btn btn--primary btn--block">Salvar</button>
                       </form>
                     </details>
@@ -148,7 +170,7 @@ export default async function Repertorio({
           <form action={incluirAcao} className="space-y-2">
             <input type="hidden" name="evento" value={eventoId} />
             <input type="hidden" name="ministerio" value={ministerioId} />
-            <FormMusica />
+            <FormMusica biblioteca={biblioteca} />
             <button className="btn btn--primary btn--block">Incluir</button>
           </form>
           {copiaveis.length > 0 && (
