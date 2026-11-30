@@ -21,6 +21,7 @@ import {
   moverMusica,
   repertorioDoCard,
 } from "@/lib/repertorio/nucleo";
+import { excluirDaBiblioteca, incluirNaBiblioteca, listarBiblioteca } from "@/lib/repertorio/biblioteca";
 
 describe("links do repertório", () => {
   it("recusa domínio fora da lista e protocolo inseguro", () => {
@@ -364,5 +365,118 @@ describe("repertório compartilhado no culto", () => {
     await escalar(escalaMidia2, midia.funcaoId, vol);
     await incluirMusica(db, lider, rascunho, ministerioId, { titulo: "C" });
     expect((await repertorioDoCard(db, vol, [escalaMidia2])).has(escalaMidia2)).toBe(false);
+  });
+});
+
+describe("biblioteca no repertório do culto", () => {
+  let ev: number;
+  let origem: number;
+  const itens = async (evento = ev) => (await listarRepertorio(db, lider, evento, ministerioId)).itens;
+  const biblioteca = () => listarBiblioteca(db, lider, ministerioId);
+  const SP = { provedor: "spotify", url: "https://open.spotify.com/track/bib" };
+
+  async function culto(titulo: string, dia: number) {
+    const [e] = await db
+      .insert(schema.eventos)
+      .values({ igrejaId, titulo, inicio: new Date(Date.UTC(2027, 4, dia, 22)) })
+      .returning();
+    await db.insert(schema.escalas).values({ igrejaId, eventoId: e.id, ministerioId, status: "rascunho" });
+    return e.id;
+  }
+
+  beforeAll(async () => {
+    ev = await culto("Culto biblioteca", 2);
+    origem = await incluirNaBiblioteca(db, lider, ministerioId, {
+      titulo: "Da Casa",
+      artista: "Banda",
+      tom: "G",
+      bpm: "72",
+      observacao: "intro no piano",
+      links: [SP],
+    });
+  });
+
+  it("com musicaId copia os campos da biblioteca, ignora o formulário e aceita outro tom", async () => {
+    await incluirMusica(db, lider, ev, ministerioId, {
+      titulo: "ignorado",
+      artista: "ignorado",
+      observacao: "ignorada",
+      links: [{ provedor: "tidal", url: "https://evil.com" }],
+      tom: "A",
+      musicaId: origem,
+    });
+    await incluirMusica(db, lider, ev, ministerioId, { titulo: "", tom: "  ", musicaId: origem });
+    const [a, b] = await itens();
+    expect(a).toMatchObject({ titulo: "Da Casa", artista: "Banda", tom: "A", observacao: "intro no piano", musicaId: origem, bpm: 72 });
+    expect(a.links).toEqual([SP]);
+    expect(b.tom).toBe("G");
+    expect((await biblioteca()).map((m) => m.tom)).toEqual(["G"]);
+  });
+
+  it("musicaId inexistente, de outro ministério ou de outra igreja não grava nada", async () => {
+    const antes = (await itens()).length;
+    const [midia] = await db.insert(schema.ministerios).values({ igrejaId, nome: "Bib outro" }).returning();
+    const alheia = await incluirNaBiblioteca(db, admin, midia.id, { titulo: "Alheia" });
+    const [deFora] = await db.insert(schema.ministerios).values({ igrejaId: outraIgreja.igrejaId, nome: "Fora" }).returning();
+    const estrangeira = await incluirNaBiblioteca(db, outraIgreja, deFora.id, { titulo: "Estrangeira" });
+    for (const musicaId of [alheia, estrangeira]) {
+      await expect(incluirMusica(db, admin, ev, ministerioId, { titulo: "x", musicaId })).rejects.toBeInstanceOf(ErroAcesso);
+    }
+    for (const musicaId of [0, 999999]) {
+      await expect(incluirMusica(db, lider, ev, ministerioId, { titulo: "x", musicaId })).rejects.toThrow("Música não encontrada");
+    }
+    expect(await itens()).toHaveLength(antes);
+  });
+
+  it("salvarNaBiblioteca cria uma vez e liga à existente, sem alterar a biblioteca", async () => {
+    const dados = { titulo: "Águas Profundas", artista: "Ana", tom: "C", links: [SP], salvarNaBiblioteca: true };
+    await incluirMusica(db, lider, ev, ministerioId, dados);
+    await incluirMusica(db, lider, ev, ministerioId, { ...dados, titulo: "ÁGUAS PROFUNDAS", artista: "ana", tom: "E", links: [] });
+    const achadas = (await biblioteca()).filter((m) => m.artista?.toLowerCase() === "ana");
+    expect(achadas).toHaveLength(1);
+    expect(achadas[0]).toMatchObject({ titulo: "Águas Profundas", tom: "C", bpm: null, links: [SP] });
+    const ligados = (await itens()).filter((i) => i.titulo.toLowerCase() === "águas profundas");
+    expect(ligados.map((i) => [i.musicaId, i.tom, i.links.length, i.bpm])).toEqual([
+      [achadas[0].id, "C", 1, null],
+      [achadas[0].id, "E", 0, null],
+    ]);
+  });
+
+  it("sem salvarNaBiblioteca não cria música e o BPM fica null", async () => {
+    const antes = (await biblioteca()).length;
+    await incluirMusica(db, lider, ev, ministerioId, { titulo: "Avulsa" });
+    expect(await biblioteca()).toHaveLength(antes);
+    expect((await itens()).at(-1)).toMatchObject({ titulo: "Avulsa", musicaId: null, bpm: null });
+  });
+
+  it("mudar o tom mantém a ligação; mudar título ou artista zera", async () => {
+    const e = await culto("Culto edição", 9);
+    await incluirMusica(db, lider, e, ministerioId, { titulo: "x", musicaId: origem });
+    const [i] = await itens(e);
+    const base = { titulo: i.titulo, artista: i.artista ?? "", tom: "B" };
+    await editarMusica(db, lider, e, ministerioId, i.id, base);
+    expect((await itens(e))[0]).toMatchObject({ tom: "B", musicaId: origem });
+    await editarMusica(db, lider, e, ministerioId, i.id, { ...base, titulo: "DA CASA", artista: "banda" });
+    expect((await itens(e))[0]).toMatchObject({ titulo: "DA CASA", musicaId: origem });
+    await editarMusica(db, lider, e, ministerioId, i.id, { ...base, titulo: "Outro nome" });
+    expect((await itens(e))[0].musicaId).toBeNull();
+
+    await incluirMusica(db, lider, e, ministerioId, { titulo: "x", musicaId: origem });
+    const segundo = (await itens(e))[1];
+    await editarMusica(db, lider, e, ministerioId, segundo.id, { ...base, artista: "Outra banda" });
+    expect((await itens(e))[1].musicaId).toBeNull();
+  });
+
+  it("copiar repertório mantém o musica_id; depois de excluir a música a cópia vem sem ligação", async () => {
+    const de = await culto("Culto origem", 16);
+    const para = await culto("Culto destino", 23);
+    const depois = await culto("Culto depois", 30);
+    const id = await incluirNaBiblioteca(db, lider, ministerioId, { titulo: "Passageira" });
+    await incluirMusica(db, lider, de, ministerioId, { titulo: "x", musicaId: id });
+    await copiarRepertorio(db, lider, para, ministerioId, de);
+    expect((await itens(para))[0].musicaId).toBe(id);
+    await excluirDaBiblioteca(db, lider, ministerioId, id);
+    await copiarRepertorio(db, lider, depois, ministerioId, de);
+    expect((await itens(depois))[0]).toMatchObject({ titulo: "Passageira", musicaId: null });
   });
 });

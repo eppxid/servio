@@ -31,6 +31,9 @@ function dados(f: FormData): DadosMusica {
       f.getAll("linkUrl").map(String),
     ),
     observacao: texto(f, "observacao"),
+    // Só o formulário "Incluir música" manda estes dois; a edição ignora.
+    musicaId: f.has("musicaId") ? idSeguro(f.get("musicaId")) : undefined,
+    salvarNaBiblioteca: f.get("salvarNaBiblioteca") === "1",
   };
 }
 

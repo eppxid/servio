@@ -3,23 +3,42 @@
 import { useEffect, useRef, useState } from "react";
 import type { Servico } from "@/lib/repertorio/links";
 import { BuscaMusica, type SugestaoCliente } from "./BuscaMusica";
-import { aplicarLink, LinksMusica, linhasIniciais } from "./LinksMusica";
+import { DaBiblioteca, type MusicaEscolhivel } from "./DaBiblioteca";
+import { aplicarLink, LinksMusica, linhasIniciais, type Linha } from "./LinksMusica";
 
 export type ValoresMusica = {
   titulo: string;
   artista: string | null;
   tom: string | null;
+  bpm?: number | null;
   observacao: string | null;
   links: { provedor: Servico; url: string }[];
 };
 
 const BUSCAVEIS: Servico[] = ["spotify", "deezer"];
 
-/** Campos da música (incluir e editar). Título, Artista e links são controlados para a sugestão poder preenchê-los. */
-export function FormMusica({ v }: { v?: ValoresMusica }) {
+const preenchidos = (linhas: Linha[]) => JSON.stringify(linhas.filter((l) => l.url.trim()).map((l) => [l.provedor, l.url]));
+
+/**
+ * Campos da música (incluir e editar, no culto e na biblioteca). Os campos que uma escolha preenche são controlados.
+ * `biblioteca` (só na inclusão no culto) liga o campo "Da biblioteca" e o "Salvar na biblioteca"; `comBpm` é da biblioteca.
+ * Os campos partem de `v` só na montagem: quem edita passa uma `key` que muda com os valores.
+ */
+export function FormMusica({
+  v,
+  biblioteca,
+  comBpm,
+}: {
+  v?: ValoresMusica;
+  biblioteca?: MusicaEscolhivel[];
+  comBpm?: boolean;
+}) {
   const [titulo, setTitulo] = useState(v?.titulo ?? "");
   const [artista, setArtista] = useState(v?.artista ?? "");
+  const [tom, setTom] = useState(v?.tom ?? "");
+  const [observacao, setObservacao] = useState(v?.observacao ?? "");
   const [linhas, setLinhas] = useState(() => linhasIniciais(v?.links));
+  const [musicaId, setMusicaId] = useState<number | null>(null);
   const pedido = useRef<AbortController | null>(null);
   const raiz = useRef<HTMLDivElement>(null);
   const inicial = useRef(v);
@@ -32,14 +51,38 @@ export function FormMusica({ v }: { v?: ValoresMusica }) {
       pedido.current?.abort();
       setTitulo(inicial.current?.titulo ?? "");
       setArtista(inicial.current?.artista ?? "");
+      setTom(inicial.current?.tom ?? "");
+      setObservacao(inicial.current?.observacao ?? "");
       setLinhas(linhasIniciais(inicial.current?.links));
+      setMusicaId(null);
     };
     form.addEventListener("reset", limpar);
     return () => form.removeEventListener("reset", limpar);
   }, []);
 
+  // O servidor copia a música da biblioteca e ignora estes campos; mexer neles desfaz a escolha. O tom é do dia.
+  const mudar = (definir: (valor: string) => void) => (valor: string) => {
+    definir(valor);
+    setMusicaId(null);
+  };
+  const mudarLinks = (novas: Linha[]) => {
+    if (preenchidos(novas) !== preenchidos(linhas)) setMusicaId(null);
+    setLinhas(novas);
+  };
+
+  const daBiblioteca = (m: MusicaEscolhivel) => {
+    pedido.current?.abort();
+    setMusicaId(m.id);
+    setTitulo(m.titulo);
+    setArtista(m.artista ?? "");
+    setTom(m.tom ?? "");
+    setObservacao(m.observacao ?? "");
+    setLinhas(linhasIniciais(m.links));
+  };
+
   const escolher = (s: SugestaoCliente) => {
     pedido.current?.abort();
+    setMusicaId(null);
     setTitulo(s.titulo);
     setArtista(s.artista);
     // Links de busca que a nova sugestão não traz são de outra faixa: limpa antes de aplicar.
@@ -66,21 +109,64 @@ export function FormMusica({ v }: { v?: ValoresMusica }) {
 
   return (
     <div ref={raiz} className="space-y-2">
-      <BuscaMusica titulo={titulo} onTitulo={setTitulo} onEscolher={escolher} />
-      <div className="grid grid-cols-3 gap-2">
+      {biblioteca && <DaBiblioteca musicas={biblioteca} onEscolher={daBiblioteca} />}
+      {musicaId !== null && (
+        <>
+          <input type="hidden" name="musicaId" value={musicaId} />
+          <p role="status" className="text-xs text-muted">
+            Música da biblioteca. O tom vale só para este culto.
+          </p>
+        </>
+      )}
+      <BuscaMusica titulo={titulo} onTitulo={mudar(setTitulo)} onEscolher={escolher} />
+      <div className={`grid gap-2 ${comBpm ? "grid-cols-4" : "grid-cols-3"}`}>
         <input
           name="artista"
           value={artista}
-          onChange={(e) => setArtista(e.target.value)}
+          onChange={(e) => mudar(setArtista)(e.target.value)}
           placeholder="Artista"
           maxLength={200}
           autoComplete="off"
           className="campo col-span-2"
         />
-        <input name="tom" defaultValue={v?.tom ?? ""} placeholder="Tom" maxLength={10} autoComplete="off" className="campo" />
+        <input
+          name="tom"
+          value={tom}
+          onChange={(e) => setTom(e.target.value)}
+          placeholder="Tom"
+          maxLength={10}
+          autoComplete="off"
+          className="campo"
+        />
+        {comBpm && (
+          <input
+            name="bpm"
+            defaultValue={v?.bpm ?? ""}
+            placeholder="BPM"
+            aria-label="BPM"
+            inputMode="numeric"
+            maxLength={3}
+            autoComplete="off"
+            className="campo"
+          />
+        )}
       </div>
-      <LinksMusica valor={linhas} onChange={setLinhas} />
-      <input name="observacao" defaultValue={v?.observacao ?? ""} placeholder="Observação" maxLength={500} autoComplete="off" className="campo" />
+      <LinksMusica valor={linhas} onChange={mudarLinks} />
+      <input
+        name="observacao"
+        value={observacao}
+        onChange={(e) => mudar(setObservacao)(e.target.value)}
+        placeholder="Observação"
+        maxLength={500}
+        autoComplete="off"
+        className="campo"
+      />
+      {biblioteca && musicaId === null && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="salvarNaBiblioteca" value="1" defaultChecked />
+          Salvar na biblioteca
+        </label>
+      )}
     </div>
   );
 }
