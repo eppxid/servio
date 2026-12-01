@@ -1,0 +1,34 @@
+.rolagem {
+  overflow-x: auto;
+}
+
+.tabela {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabela th,
+.tabela td {
+  padding: 10px 12px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tabela thead th {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+
+/* Nome da pessoa fica à vista ao rolar para o lado. */
+.tabela tr > th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--raised);
+  text-align: left;
+}
+
+.tabela tbody tr {
+  border-top: 1px solid var(--line);
+}
