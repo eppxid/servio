@@ -83,7 +83,7 @@ export default async function Repertorio({
             Biblioteca de músicas
           </Link>
         )}
-        <Link href={r.lider || r.liderNoEvento ? `/lider/cultos/${eventoId}` : `/agenda`} className="btn">
+        <Link href={r.lider || r.liderNoEvento ? `/lider/cultos/${eventoId}` : `/inicio`} className="btn">
           ← Voltar
         </Link>
       </Cabecalho>

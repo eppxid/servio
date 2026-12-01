@@ -55,7 +55,7 @@ export default async function Passagens({
         eyebrow={`${evento.titulo} · ${formatInTimeZone(evento.inicio, FUSO, "dd/MM HH:mm")}`}
         titulo="Passagens"
       >
-        <Link href={r.lider ? `/lider/cultos/${eventoId}` : "/agenda"} className="btn">
+        <Link href={r.lider ? `/lider/cultos/${eventoId}` : "/inicio"} className="btn">
           ← Voltar
         </Link>
       </Cabecalho>

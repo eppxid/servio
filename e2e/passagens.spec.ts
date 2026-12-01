@@ -99,7 +99,7 @@ test("líder registra as passagens do culto; o escalado vê na agenda; quem não
   await expect(voluntario).toHaveURL(new RegExp(`/culto/${eventoId}/passagens`));
   await expect(voluntario.getByText("Lucas 21:1-3 (NVI)", { exact: true })).toBeVisible();
   await expect(voluntario.getByRole("button", { name: /^Excluir/ })).toHaveCount(0);
-  await expect(voluntario.getByRole("link", { name: "← Voltar" })).toHaveAttribute("href", "/agenda");
+  await expect(voluntario.getByRole("link", { name: "← Voltar" })).toHaveAttribute("href", "/inicio");
   await incluir(voluntario, "Leitura", "Salmos 23");
   await expect(voluntario.getByText("Salmos 23", { exact: true })).toBeVisible();
   await voluntario.getByRole("button", { name: "Excluir Salmos 23" }).click();
