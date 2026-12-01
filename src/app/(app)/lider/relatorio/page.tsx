@@ -5,9 +5,12 @@ import { hojeIso, nomeDoMes, somarMes } from "@/components/app/calendario-grade"
 import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
 import { ministeriosDaEscala, querTodos } from "@/lib/escala/nucleo";
+import { linkWhatsApp, textoEscalaDoMes } from "@/lib/escala/texto";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
 import { relatorioDoMes } from "@/lib/relatorio/funcoes";
+import { Compartilhar } from "./Compartilhar";
+import { mesPorExtenso, mesValido } from "./mes";
 import estilos from "./relatorio.module.css";
 
 export const dynamic = "force-dynamic";
@@ -16,12 +19,12 @@ export default async function Relatorio({ searchParams }: { searchParams: Promis
   const ator = await exigirUsuarioSemTroca();
   const { mes: pedido, ministerio: m, todos: pedidoTodos } = await searchParams;
   const todos = querTodos(pedidoTodos, ator);
-  const mes = pedido && /^\d{4}-(0[1-9]|1[0-2])$/.test(pedido) ? pedido : hojeIso().slice(0, 7);
+  const mes = pedido && mesValido(pedido) ? pedido : hojeIso().slice(0, 7);
   const banco = db() as unknown as AnyDb;
   const { ministerios } = await ministeriosDaEscala(banco, ator, todos);
-  const ministerioId = ministerios.find((x) => x.id === idSeguro(m))?.id ?? ministerios[0]?.id;
+  const ministerio = ministerios.find((x) => x.id === idSeguro(m)) ?? ministerios[0];
 
-  if (ministerioId === undefined) {
+  if (ministerio === undefined) {
     return (
       <div className="tela">
         <Cabecalho eyebrow="Modo líder" titulo="Relatório" />
@@ -31,13 +34,24 @@ export default async function Relatorio({ searchParams }: { searchParams: Promis
       </div>
     );
   }
+  const ministerioId = ministerio.id;
   const r = await relatorioDoMes(banco, ator, ministerioId, mes);
+  const texto = textoEscalaDoMes(ministerio.nome, mesPorExtenso(mes), r.cultos);
   const link = (mesAlvo: string, ministerioAlvo: number) =>
     `/lider/relatorio?mes=${mesAlvo}&ministerio=${ministerioAlvo}${todos ? "&todos=1" : ""}`;
 
   return (
     <div className="tela">
       <Cabecalho eyebrow="Modo líder" titulo="Relatório" />
+      <Compartilhar
+        key={`${ministerioId}-${mes}`}
+        texto={texto}
+        hrefWhatsApp={linkWhatsApp(texto)}
+        mes={mes}
+        ministerioId={ministerioId}
+        ministerioNome={ministerio.nome}
+        temPublicada={r.cultos.some((c) => c.publicada)}
+      />
       {ministerios.length > 1 && (
         <nav aria-label="Ministério" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {ministerios.map((x) => (
