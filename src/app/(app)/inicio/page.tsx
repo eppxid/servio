@@ -8,6 +8,7 @@ import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
 import { exigirUsuarioSemTroca } from "@/lib/ministerios/sessao";
 import { versoesDeFoto } from "@/lib/foto/nucleo";
+import { contarPassagensPorEvento } from "@/lib/passagens/nucleo";
 import { FUSO } from "@/lib/recorrencia";
 import { contagemPorEscala, linksDeRepertorio } from "@/lib/repertorio/nucleo";
 import { agendaDoUsuario, trocasParaMim } from "@/lib/trocas/nucleo";
@@ -34,12 +35,13 @@ export default async function Inicio({
   const proxima = itens[0];
   const pendentes = itens.filter((i) => i.status === "pendente" && i !== proxima);
   const seguintes = itens.filter((i) => i !== proxima && i.status !== "pendente").slice(0, 3);
-  const [links, contagens] = proxima
+  const [links, contagens, contagemPassagens] = proxima
     ? await Promise.all([
         linksDeRepertorio(banco, usuario, [proxima.escalaId]),
         contagemPorEscala(banco, usuario.igrejaId, [proxima.escalaId]),
+        contarPassagensPorEvento(banco, usuario, [proxima.evento.id]),
       ])
-    : [new Map(), new Map()];
+    : [new Map(), new Map(), new Map()];
   const { erro, ok } = await searchParams;
   const hoje = maiuscula(formatInTimeZone(new Date(), FUSO, "EEEE, d 'de' MMMM", { locale: ptBR }));
   const quando = (d: Date) => maiuscula(formatInTimeZone(d, FUSO, "EEE, d 'de' MMM 'às' HH:mm", { locale: ptBR }));
@@ -55,6 +57,7 @@ export default async function Inicio({
   const fotos = await versoesDeFoto(banco, proxima ? proxima.colegas.slice(0, 3).map((c) => c.usuarioId) : []);
   const link = proxima ? links.get(proxima.escalaId) : undefined;
   const musicas = proxima ? (contagens.get(proxima.escalaId) ?? 0) : 0;
+  const passagens = proxima ? (contagemPassagens.get(proxima.evento.id) ?? 0) : 0;
 
   return (
     <div className="tela">
@@ -116,6 +119,11 @@ export default async function Inicio({
               </Link>
             ) : (
               <span className={css.pilula}>Repertório ainda vazio</span>
+            )}
+            {passagens > 0 && (
+              <Link href={`/culto/${proxima.evento.id}/passagens`} className={css.pilula}>
+                Passagens · {passagens}
+              </Link>
             )}
             <Link href={`/chat/${proxima.evento.id}`} className={css.pilula}>
               Chat da equipe

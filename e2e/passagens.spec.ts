@@ -65,7 +65,14 @@ test("líder registra as passagens do culto; o escalado vê na agenda; quem não
     }
   }).toPass({ timeout: 20_000 });
 
-  // 1. Líder: tela do culto → atalho "Passagens" → duas inclusões.
+  // Sem passagens, o Início do escalado não mostra o atalho.
+  const voluntario = await entrar(browser, "vitor.passagens@e2e.local");
+  await voluntario.goto("/inicio");
+  const proxima = voluntario.getByRole("region", { name: "Próxima escala" });
+  await expect(proxima.getByRole("heading", { name: "Culto Passagens E2E" })).toBeVisible();
+  await expect(proxima.getByRole("link", { name: /^Passagens/ })).toHaveCount(0);
+
+  // 1.Líder: tela do culto → atalho "Passagens" → duas inclusões.
   const lider = await entrar(browser, "lia.passagens@e2e.local");
   await lider.goto(`/lider/cultos/${eventoId}`);
   await lider.getByRole("navigation", { name: "Atalhos do culto" }).getByRole("link", { name: "Passagens" }).click();
@@ -82,8 +89,11 @@ test("líder registra as passagens do culto; o escalado vê na agenda; quem não
   await lider.goto(`/lider/cultos/${eventoId}`);
   await expect(lider.getByRole("link", { name: "Passagens (2)" })).toBeVisible();
 
-  // 2. Escalado: agenda mostra a contagem, abre a lista, inclui e exclui a própria passagem.
-  const voluntario = await entrar(browser, "vitor.passagens@e2e.local");
+  // 2. Escalado: Início e agenda mostram a contagem, abre a lista, inclui e exclui a própria passagem.
+  await voluntario.goto("/inicio");
+  await proxima.getByRole("link", { name: "Passagens · 2" }).click();
+  await expect(voluntario).toHaveURL(new RegExp(`/culto/${eventoId}/passagens`));
+  await expect(voluntario.getByText("Lucas 21:1-3 (NVI)", { exact: true })).toBeVisible();
   await voluntario.goto(`/agenda?dia=${diaSp(inicio)}`);
   await voluntario.getByRole("dialog").getByRole("link", { name: "Passagens (2)" }).click();
   await expect(voluntario).toHaveURL(new RegExp(`/culto/${eventoId}/passagens`));
