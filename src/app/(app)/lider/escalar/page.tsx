@@ -44,6 +44,9 @@ export default async function Escalar({ searchParams }: { searchParams: Promise<
   return (
     <div className="tela">
       <Cabecalho eyebrow="Modo líder" titulo="Escalar">
+        <Link href={`/lider/relatorio?mes=${mes}&ministerio=${d.ministerioId}${todos ? "&todos=1" : ""}`} className="tbtn tbtn--soft">
+          Relatório
+        </Link>
         {chave}
       </Cabecalho>
       <TrocasParaAprovar trocas={trocas} />
