@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Servio",
     short_name: "Servio",
     description: "Escala de voluntários da igreja",
-    start_url: "/agenda",
+    start_url: "/",
     scope: "/",
     display: "standalone",
     background_color: "#ffffff",
