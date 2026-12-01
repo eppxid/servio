@@ -99,9 +99,16 @@ export default function Privacidade() {
           inscrição e a hora do envio.
         </p>
         <p>
-          Players de música: o Spotify ou o Deezer só abre quando você toca em &quot;Ouvir&quot;. A partir daí, o seu
-          navegador fala direto com essa empresa, que recebe o seu IP e segue a política de privacidade dela. O portal
-          não envia a ela nenhum dado seu.
+          Players de música: o player do Spotify, do Deezer ou do YouTube (modo sem cookies) só abre quando você toca em
+          &quot;Ouvir&quot; (no YouTube, &quot;Ver&quot;). A partir daí, o seu navegador fala direto com essa empresa,
+          que recebe o seu IP e segue a política de privacidade dela.
+        </p>
+        <p>
+          Busca de músicas: quando o líder digita o título de uma música no repertório ou na biblioteca, o portal mostra
+          sugestões. Na busca, o servidor do portal envia só o texto digitado, sem dado pessoal, ao Spotify e, se ele não
+          estiver disponível, ao Deezer. Quando o líder escolhe uma sugestão, o servidor pode enviar ao Deezer o código
+          da música (ISRC) para achar o link. As capas das sugestões vêm direto do Spotify ou do Deezer, e a empresa que
+          envia a capa recebe o IP de quem vê a sugestão.
         </p>
       </section>
 
