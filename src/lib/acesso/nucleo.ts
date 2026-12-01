@@ -4,8 +4,10 @@ import * as t from "@/db/schema";
 import { temPapel, type AnyDb } from "@/lib/auth-core";
 import { TERMOS_VERSAO } from "@/lib/lgpd/termos";
 import {
+  alvoLideraAlgo,
   credenciaisDeAdmin,
   ErroAcesso,
+  membroAprovado,
   ministerioDaIgreja,
   novoToken,
   VALIDADE_CONVITE_MS,
@@ -66,6 +68,16 @@ async function exigirLider(db: AnyDb, ator: Ator, ministerioId: number) {
 // ---- convite pessoal ----
 
 /**
+ * Link de membro dado por líder não admin: o alvo é membro aprovado do ministério do link e não lidera nenhum.
+ * O link registra o aparelho sem aprovação; fora disso, o líder entraria na conta de outra pessoa.
+ */
+async function linkDeMembroPermitido(db: AnyDb, igrejaId: number, ministerioId: number, usuarioId: number) {
+  return (
+    (await membroAprovado(db, igrejaId, ministerioId, usuarioId)) && !(await alvoLideraAlgo(db, igrejaId, usuarioId))
+  );
+}
+
+/**
  * Líder do ministério (ou admin) gera o link; `papel` diferente de voluntário só o admin escolhe.
  * Com `usuarioId` é o link de acesso de um membro existente: não muda o papel de ninguém.
  */
@@ -87,6 +99,9 @@ export async function gerarConvitePessoal(
     if (!u) throw new ErroAcesso();
     // Este link registra o aparelho sem aprovação: em conta de admin, seria entrar no lugar dele.
     if (u.papelGlobal === "admin" && ator.papelGlobal !== "admin") throw new ErroAcesso();
+    if (ator.papelGlobal !== "admin" && !(await linkDeMembroPermitido(db, ator.igrejaId, dados.ministerioId, u.id))) {
+      throw new ErroAcesso();
+    }
   }
   const token = novoToken();
   await db.insert(t.convitesPessoais).values({
@@ -118,7 +133,10 @@ export interface ConvitePessoal {
   usuarioId: number | null;
 }
 
-/** Convite não revogado e, se ainda não usado, não expirado; senão null. */
+/**
+ * Convite não revogado e, se ainda não usado, não expirado; senão null. Link com dono criado por quem não é
+ * admin repete no uso a regra de `gerarConvitePessoal`: vale para links antigos e para o dono que virou líder.
+ */
 export async function lerConvitePessoal(
   db: AnyDb,
   token: string,
@@ -135,6 +153,7 @@ export async function lerConvitePessoal(
       papel: t.convitesPessoais.papel,
       usadoEm: t.convitesPessoais.usadoEm,
       usuarioId: t.convitesPessoais.usuarioId,
+      criadoPor: t.convitesPessoais.criadoPor,
       donoPapelGlobal: t.usuarios.papelGlobal,
     })
     .from(t.convitesPessoais)
@@ -149,7 +168,17 @@ export async function lerConvitePessoal(
     )
     .limit(1);
   if (!c) return null;
-  const { usadoEm, donoPapelGlobal, ...resto } = c;
+  const { usadoEm, donoPapelGlobal, criadoPor, ...resto } = c;
+  if (c.usuarioId !== null) {
+    const [criador] = await db
+      .select({ papelGlobal: t.usuarios.papelGlobal })
+      .from(t.usuarios)
+      .where(eq(t.usuarios.id, criadoPor))
+      .limit(1);
+    if (criador?.papelGlobal !== "admin" && !(await linkDeMembroPermitido(db, c.igrejaId, c.ministerioId, c.usuarioId))) {
+      return null;
+    }
+  }
   return { ...resto, donoAdmin: donoPapelGlobal === "admin", usado: usadoEm !== null };
 }
 
@@ -444,9 +473,19 @@ export async function decidirPedido(
   aprovar: boolean,
   agora: Date = new Date(),
 ): Promise<void> {
-  const { pedido, usuarioId, donoPapelGlobal } = await pedidoDoLider(db, ator, pedidoId);
+  const { pedido, ministerioId, usuarioId, donoPapelGlobal } = await pedidoDoLider(db, ator, pedidoId);
   if (pedido.tipo === "mesma_pessoa" && donoPapelGlobal === "admin") {
     if (ator.papelGlobal !== "admin" || (aprovar && ator.id === usuarioId)) throw new ErroAcesso();
+  }
+  // Pedido feito antes de o dono virar líder (ou sair do ministério): só o admin aprova.
+  if (
+    aprovar &&
+    pedido.tipo === "mesma_pessoa" &&
+    usuarioId !== null &&
+    ator.papelGlobal !== "admin" &&
+    !(await linkDeMembroPermitido(db, pedido.igrejaId, ministerioId, usuarioId))
+  ) {
+    throw new ErroAcesso();
   }
   const hash = pedido.aparelhoTokenHash;
   if (aprovar && (pedido.tipo !== "mesma_pessoa" || !hash || usuarioId === null)) {

@@ -56,7 +56,7 @@ async function pedirEntrada(browser: Browser, link: string, nome: string, email:
   await expect(pagina.getByRole("heading", { name: "Pedido enviado" })).toBeVisible();
 }
 
-test("líder inclui no ministério uma pessoa que só serve em outro; o admin escolhe o papel", async ({ browser }) => {
+test("só o admin inclui pessoa já cadastrada; o líder não admin gera link só de voluntário do ministério", async ({ browser }) => {
   const admin = await entrarAdmin(browser);
   const a = await criarMinisterioComConvite(admin, "Louvor Incluir", "Violão");
   const b = await criarMinisterioComConvite(admin, "Midia Incluir", "Camera");
@@ -69,7 +69,7 @@ test("líder inclui no ministério uma pessoa que só serve em outro; o admin es
   await aprovarEntrada(admin, a.id, "Lia Lider");
   await tornarLider(admin, "Louvor Incluir", "Lia Lider");
 
-  // Líder não-admin: sem seletor de papel; busca sem acento nem caixa.
+  // Líder não-admin: a seção de incluir não aparece; ele usa o convite.
   const lider = await (await browser.newContext()).newPage();
   await lider.goto("/entrar");
   await lider.getByLabel("E-mail").fill("lia@e2e.local");
@@ -77,23 +77,36 @@ test("líder inclui no ministério uma pessoa que só serve em outro; o admin es
   await lider.getByRole("button", { name: "Entrar" }).click();
   await expect(lider).not.toHaveURL(/\/entrar/);
   await lider.goto(`/lider/equipe?ministerio=${a.id}&aba=membros`);
-  const secao = lider.getByRole("region", { name: "Incluir pessoa já cadastrada" });
-  await secao.getByLabel("Buscar pessoa cadastrada").fill("ZÉCA");
-  await secao.getByRole("button", { name: /Zeca Voluntario · Midia Incluir/ }).click();
-  await expect(secao.getByLabel("Incluir como")).toHaveCount(0);
-  await secao.getByRole("button", { name: "Incluir" }).click();
-  await expect(lider.getByText("Pessoa incluída no ministério.")).toBeVisible();
-  await expect(lider.getByRole("button", { name: /Zeca Voluntario/ })).toBeVisible();
-  await secao.getByLabel("Buscar pessoa cadastrada").fill("zeca");
-  await expect(secao.getByText("Ninguém encontrado.")).toBeVisible();
+  await expect(lider.getByRole("region", { name: "Convidar pessoa" })).toBeVisible();
+  await expect(lider.getByRole("region", { name: "Incluir pessoa já cadastrada" })).toHaveCount(0);
 
-  // Admin: escolhe o papel e inclui como líder.
+  // Admin: inclui como voluntário (busca sem acento nem caixa) e como líder.
   await admin.goto(`/lider/equipe?ministerio=${a.id}&aba=membros`);
   const secaoAdmin = admin.getByRole("region", { name: "Incluir pessoa já cadastrada" });
+  await secaoAdmin.getByLabel("Buscar pessoa cadastrada").fill("ZÉCA");
+  await secaoAdmin.getByRole("button", { name: /Zeca Voluntario · Midia Incluir/ }).click();
+  await secaoAdmin.getByRole("button", { name: "Incluir" }).click();
+  await expect(admin.getByText("Pessoa incluída no ministério.")).toBeVisible();
+  await expect(admin.getByRole("button", { name: /Zeca Voluntario/ })).toBeVisible();
+  await secaoAdmin.getByLabel("Buscar pessoa cadastrada").fill("zeca");
+  await expect(secaoAdmin.getByText("Ninguém encontrado.")).toBeVisible();
   await secaoAdmin.getByLabel("Buscar pessoa cadastrada").fill("bia");
   await secaoAdmin.getByRole("button", { name: /Bia Voluntaria/ }).click();
   await secaoAdmin.getByLabel("Incluir como").selectOption({ label: "Líder do ministério" });
   await secaoAdmin.getByRole("button", { name: "Incluir" }).click();
   await expect(admin.getByText("Pessoa incluída no ministério.")).toBeVisible();
   await expect(admin.getByRole("button", { name: /Bia Voluntaria/ })).toBeVisible();
+
+  // Líder não-admin: gera o link do voluntário do ministério, sem o token na URL; para a líder Bia, não.
+  await lider.goto(`/lider/equipe?ministerio=${a.id}&aba=membros`);
+  await lider.getByRole("button", { name: /Bia Voluntaria/ }).click();
+  await expect(lider.getByRole("button", { name: "Gerar link de acesso" })).toHaveCount(0);
+  await lider.goto(`/lider/equipe?ministerio=${a.id}&aba=membros`);
+  await lider.getByRole("button", { name: /Zeca Voluntario/ }).click();
+  await lider.getByRole("button", { name: "Gerar link de acesso" }).click();
+  await expect(lider.getByLabel("Link do convite")).toHaveValue(/\/acesso\/[0-9a-f]{64}$/);
+  expect(lider.url()).not.toContain("acesso=");
+  await lider.reload();
+  await expect(lider.getByRole("button", { name: "Gerar convite" })).toBeVisible();
+  await expect(lider.getByLabel("Link do convite")).toHaveCount(0);
 });

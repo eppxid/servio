@@ -96,22 +96,33 @@ test("líder gere a equipe inteira na aba Equipe; admin cria e arquiva ministér
     });
   });
   await admin.getByRole("link", { name: "Membros", exact: true }).click();
+  await expect(admin).toHaveURL(/aba=membros/);
+  // O script de compartilhar só vale depois de uma navegação completa.
+  await admin.reload();
   await admin.getByLabel("Nome", { exact: true }).fill("Carla");
   await admin.getByLabel("Sobrenome").fill("Beta");
   await admin.getByRole("button", { name: "Gerar convite" }).click();
-  await expect(admin).toHaveURL(/\/lider\/equipe\?.*aba=membros.*acesso=[0-9a-f]{64}/);
+  await expect(admin.getByLabel("Link do convite")).toHaveValue(/\/acesso\/[0-9a-f]{64}$/);
+  // O token vem num cookie curto, não na URL.
+  await expect(admin).toHaveURL(/\/lider\/equipe\?.*aba=membros/);
+  expect(admin.url()).not.toContain("acesso=");
   const linkPessoal = await admin.getByLabel("Link do convite").inputValue();
-  expect(linkPessoal).toMatch(/\/acesso\/[0-9a-f]{64}$/);
-  await admin.reload();
   await admin.getByRole("button", { name: "Compartilhar" }).click();
   const enviados = await admin.evaluate(() => (window as unknown as { __compartilhado: unknown[] }).__compartilhado);
   expect(enviados).toEqual([{ title: "Servio", text: "Olá, Carla! Seu link de acesso ao Servio:", url: linkPessoal }]);
   await print(admin, "convite-pessoal");
+  // Recarregar não mostra o link de novo.
+  await admin.reload();
+  await expect(admin.getByLabel("Nome", { exact: true })).toBeVisible();
+  await expect(admin.getByLabel("Link do convite")).toHaveCount(0);
 
   const semShare = await novaPagina(browser);
   await semShare.addInitScript(() => Object.defineProperty(navigator, "share", { configurable: true, value: undefined }));
   await semShare.context().addCookies(await admin.context().cookies());
   await semShare.goto(admin.url());
+  await semShare.getByLabel("Nome", { exact: true }).fill("Carla");
+  await semShare.getByLabel("Sobrenome").fill("Beta");
+  await semShare.getByRole("button", { name: "Gerar convite" }).click();
   const wa = semShare.getByRole("link", { name: "Enviar por WhatsApp" });
   await expect(wa).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=.*Carla.*%2Facesso%2F[0-9a-f]{64}$/);
   expect(decodeURIComponent((await wa.getAttribute("href")) ?? "")).not.toMatch(/Alfa|ministério|igreja/i);
@@ -206,4 +217,8 @@ test("líder gere a equipe inteira na aba Equipe; admin cria e arquiva ministér
   // Gerar link de acesso para um membro que já existe.
   await admin.getByRole("button", { name: "Gerar link de acesso" }).click();
   await expect(admin.getByLabel("Link do convite")).toHaveValue(/\/acesso\/[0-9a-f]{64}$/);
+  expect(admin.url()).not.toContain("acesso=");
+  await admin.reload();
+  await expect(admin.getByRole("button", { name: "Gerar convite" })).toBeVisible();
+  await expect(admin.getByLabel("Link do convite")).toHaveCount(0);
 });

@@ -22,10 +22,12 @@ import {
   recusarFuncaoDesejada,
   renomearFuncaoAcao,
 } from "./actions";
+import { ApagarLinkNovo } from "./ApagarLinkNovo";
 import { CompartilharConvite } from "./CompartilharConvite";
 import { carregarEquipe } from "./dados";
 import estilo from "./equipe.module.css";
 import { IncluirPessoa } from "./IncluirPessoa";
+import { lerLinkNovo } from "./link-novo";
 import { ListaMembros } from "./ListaMembros";
 import { MinisteriosAdmin } from "./MinisteriosAdmin";
 import { SeloPapel } from "./SeloPapel";
@@ -41,7 +43,6 @@ export default async function Equipe({
   searchParams: Promise<{
     ministerio?: string;
     aba?: string;
-    acesso?: string;
     nome?: string;
     sobrenome?: string;
     pedido?: string;
@@ -52,7 +53,7 @@ export default async function Equipe({
   const usuario = await exigirUsuarioSemTroca();
   const admin = usuario.papelGlobal === "admin";
   const meus = await ministeriosDoLider(db() as unknown as AnyDb, usuario);
-  const { ministerio, aba: abaPedida, acesso, nome: nomePedido, sobrenome: sobrenomePedido, pedido, ok, erro } = await searchParams;
+  const { ministerio, aba: abaPedida, nome: nomePedido, sobrenome: sobrenomePedido, pedido, ok, erro } = await searchParams;
   const escolhido = meus.find((x) => x.id === idSeguro(ministerio)) ?? meus[0];
   const equipe = escolhido ? await carregarEquipe(usuario, escolhido.id) : null;
 
@@ -67,7 +68,8 @@ export default async function Equipe({
   let link: string | null = null;
   let nomeDoConvite = "";
   let papelDoConvite: PapelConvite = "voluntario";
-  if (acesso && /^[0-9a-f]{64}$/.test(acesso)) {
+  const acesso = await lerLinkNovo();
+  if (acesso) {
     const dono = await lerConvitePessoal(banco, acesso);
     if (dono && dono.ministerioId === escolhido?.id) {
       const h = await headers();
@@ -79,7 +81,7 @@ export default async function Equipe({
     }
   }
   const pedidosAcesso = equipe && escolhido && aba === "membros" ? await listarPedidosPendentes(banco, usuario, admin ? undefined : escolhido.id) : [];
-  const pessoasParaIncluirLista = equipe && escolhido && aba === "membros" ? await pessoasParaIncluir(banco, usuario, escolhido.id) : [];
+  const pessoasParaIncluirLista = admin && equipe && escolhido && aba === "membros" ? await pessoasParaIncluir(banco, usuario, escolhido.id) : [];
   const fotosDono = await versoesDeFoto(banco, pedidosAcesso.flatMap((p) => (p.donoId ? [p.donoId] : [])));
   const aparelhosDe = new Map<number, Awaited<ReturnType<typeof listarAparelhos>>>();
   if (equipe && aba === "membros") {
@@ -89,6 +91,7 @@ export default async function Equipe({
 
   return (
     <div className="tela">
+      {acesso && <ApagarLinkNovo />}
       <Cabecalho
         eyebrow={equipe && escolhido ? `${escolhido.nome} · ${equipe.membros.length} ${equipe.membros.length === 1 ? "pessoa" : "pessoas"}` : "Modo líder"}
         titulo="Equipe"
@@ -127,7 +130,9 @@ export default async function Equipe({
                 ? "A igreja precisa de ao menos um administrador. Promova outra pessoa antes."
                 : erro === "incluir"
                   ? "Não foi possível incluir essa pessoa. Atualize a página e tente de novo."
-                  : "Confira os campos."}
+                  : erro === "so_admin"
+                    ? "Só o administrador gera o link de acesso ou a senha temporária dessa pessoa."
+                    : "Confira os campos."}
         </p>
       )}
       {ok === "senha" && (
@@ -289,14 +294,16 @@ export default async function Equipe({
               })}
             </section>
           )}
-          <section aria-label="Incluir pessoa já cadastrada" className={estilo.convite}>
-            <b>Incluir pessoa já cadastrada</b>
-            {pessoasParaIncluirLista.length > 0 ? (
-              <IncluirPessoa ministerioId={escolhido.id} pessoas={pessoasParaIncluirLista} admin={admin} />
-            ) : (
-              <p>Todas as pessoas cadastradas já estão neste ministério.</p>
-            )}
-          </section>
+          {admin && (
+            <section aria-label="Incluir pessoa já cadastrada" className={estilo.convite}>
+              <b>Incluir pessoa já cadastrada</b>
+              {pessoasParaIncluirLista.length > 0 ? (
+                <IncluirPessoa ministerioId={escolhido.id} pessoas={pessoasParaIncluirLista} />
+              ) : (
+                <p>Todas as pessoas cadastradas já estão neste ministério.</p>
+              )}
+            </section>
+          )}
           <section aria-label="Convidar pessoa" className={estilo.convite}>
             <b>Convidar pessoa</b>
             <p>O link vale por 14 dias. Compartilhe pelo WhatsApp.</p>

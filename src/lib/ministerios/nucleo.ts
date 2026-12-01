@@ -119,14 +119,64 @@ async function vincularAprovado(
     });
 }
 
+/**
+ * O alvo lidera algum ministério: papel global de líder ou admin, ou vínculo aprovado de líder em ministério não arquivado.
+ * Conta assim fica fora do alcance do link de membro e da senha temporária dados por líder não admin.
+ */
+export async function alvoLideraAlgo(db: AnyDb, igrejaId: number, usuarioId: number): Promise<boolean> {
+  const [u] = await db
+    .select({ papelGlobal: t.usuarios.papelGlobal })
+    .from(t.usuarios)
+    .where(and(eq(t.usuarios.id, usuarioId), eq(t.usuarios.igrejaId, igrejaId)))
+    .limit(1);
+  if (!u) return false;
+  if (u.papelGlobal !== "voluntario") return true;
+  const [vinculo] = await db
+    .select({ id: t.membrosMinisterio.id })
+    .from(t.membrosMinisterio)
+    .innerJoin(t.ministerios, eq(t.ministerios.id, t.membrosMinisterio.ministerioId))
+    .where(
+      and(
+        eq(t.membrosMinisterio.usuarioId, usuarioId),
+        eq(t.membrosMinisterio.igrejaId, igrejaId),
+        eq(t.membrosMinisterio.papel, "lider"),
+        eq(t.membrosMinisterio.status, "aprovado"),
+        isNull(t.ministerios.arquivadoEm),
+      ),
+    )
+    .limit(1);
+  return Boolean(vinculo);
+}
+
+/** O usuário tem vínculo aprovado no ministério, na mesma igreja. */
+export async function membroAprovado(db: AnyDb, igrejaId: number, ministerioId: number, usuarioId: number) {
+  const [m] = await db
+    .select({ id: t.membrosMinisterio.id })
+    .from(t.membrosMinisterio)
+    .where(
+      and(
+        eq(t.membrosMinisterio.usuarioId, usuarioId),
+        eq(t.membrosMinisterio.ministerioId, ministerioId),
+        eq(t.membrosMinisterio.igrejaId, igrejaId),
+        eq(t.membrosMinisterio.status, "aprovado"),
+      ),
+    )
+    .limit(1);
+  return Boolean(m);
+}
+
 /** Líder exige ministério ativo: o admin passa em `exigirLider` mesmo com o ministério arquivado. */
 async function exigirLiderAtivo(db: AnyDb, ator: Ator, ministerioId: number) {
   const ministerio = await exigirLider(db, ator, ministerioId);
   if (ministerio.arquivadoEm) throw new ErroAcesso();
 }
 
-/** Pessoas da igreja que ainda não estão aprovadas no ministério, com os ministérios em que já servem. */
+/**
+ * Pessoas da igreja que ainda não estão aprovadas no ministério, com os ministérios em que já servem. Só admin:
+ * a lista expõe a igreja inteira, e incluir sem aceite abriria a conta da pessoa ao link de membro do líder.
+ */
 export async function pessoasParaIncluir(db: AnyDb, ator: Ator, ministerioId: number) {
+  if (ator.papelGlobal !== "admin") throw new ErroAcesso();
   await exigirLiderAtivo(db, ator, ministerioId);
   const jaNeste = db
     .select({ id: t.membrosMinisterio.usuarioId })
@@ -159,7 +209,7 @@ export async function pessoasParaIncluir(db: AnyDb, ator: Ator, ministerioId: nu
   }));
 }
 
-/** Líder inclui no ministério uma pessoa já cadastrada, sem convite. O papel de líder é só do admin. */
+/** Admin inclui no ministério uma pessoa já cadastrada, sem convite. O líder não admin usa o convite. */
 export async function incluirPessoaNoMinisterio(
   db: AnyDb,
   ator: Ator,
@@ -167,8 +217,8 @@ export async function incluirPessoaNoMinisterio(
   usuarioId: number,
   papel: "voluntario" | "lider",
 ) {
+  if (ator.papelGlobal !== "admin") throw new ErroAcesso();
   await exigirLiderAtivo(db, ator, ministerioId);
-  if (papel === "lider" && !(await temPapel(db, ator, "admin"))) throw new ErroAcesso();
   const [u] = await db
     .select({ id: t.usuarios.id })
     .from(t.usuarios)
@@ -510,8 +560,11 @@ export async function definirSenhaTemporaria(
     .from(t.usuarios)
     .where(eq(t.usuarios.id, m.usuarioId))
     .limit(1);
-  // Com a senha temporária, o líder entraria na conta do admin.
+  // Com a senha temporária, o líder entraria na conta do admin ou de outro líder.
   if (alvo?.papelGlobal === "admin" && ator.papelGlobal !== "admin") throw new ErroAcesso();
+  if (ator.papelGlobal !== "admin" && (m.status !== "aprovado" || (await alvoLideraAlgo(db, ator.igrejaId, m.usuarioId)))) {
+    throw new ErroAcesso();
+  }
   await db
     .update(t.usuarios)
     .set({
