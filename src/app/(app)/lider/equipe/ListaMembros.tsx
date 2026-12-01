@@ -43,6 +43,8 @@ export function ListaMembros({
   const [abertoId, setAbertoId] = useState<number | null>(null);
   const aberto = membros.find((m) => m.id === abertoId) ?? null;
   const abertoAdmin = aberto?.papelGlobal === "admin";
+  // Link de acesso e senha temporária de quem lidera ficam com o admin (o núcleo também confere outros ministérios).
+  const podeEntregarAcesso = admin || (aberto?.papelGlobal === "voluntario" && aberto.papel !== "lider");
   const nomeDe = (id: number) => funcoes.find((f) => f.id === id)?.nome;
 
   return (
@@ -112,7 +114,7 @@ export function ListaMembros({
               </details>
             </div>
 
-            {(admin || !abertoAdmin) && (
+            {podeEntregarAcesso && (
               <form action={gerarLinkDoMembroAcao}>
                 <input type="hidden" name="ministerio" value={ministerioId} />
                 <input type="hidden" name="usuario" value={aberto.usuarioId} />
@@ -122,7 +124,7 @@ export function ListaMembros({
               </form>
             )}
 
-            {aberto.temEmail && (admin || !abertoAdmin) && (
+            {aberto.temEmail && podeEntregarAcesso && (
             <form action={senhaTemporariaAcao}>
               <input type="hidden" name="ministerio" value={ministerioId} />
               <input type="hidden" name="membro" value={aberto.id} />

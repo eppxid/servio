@@ -122,6 +122,9 @@ describe("senha temporária", () => {
     const r = await cadastrarPorConvite(db, token, { nome: "Caio", email: "caio@x.com", senha: "senha-12345", consentimento: true });
     if (!r.ok) throw new Error("cadastro falhou");
     const [m] = await db.select().from(schema.membrosMinisterio).where(eq(schema.membrosMinisterio.usuarioId, r.usuario.id));
+    // Vínculo ainda pendente: o líder não admin não define a senha.
+    await expect(definirSenhaTemporaria(db, lider, m.id, "temporaria-1")).rejects.toBeInstanceOf(ErroAcesso);
+    await decidirMembro(db, lider, m.id, true);
     await definirSenhaTemporaria(db, lider, m.id, "temporaria-1");
     const [u] = await db.select().from(schema.usuarios).where(eq(schema.usuarios.id, r.usuario.id));
     expect(u.trocarSenha).toBe(true);
@@ -228,6 +231,20 @@ describe("administradores", () => {
     await definirSenhaTemporaria(db, admin, m.id, "temporaria-1");
     expect((await ler(alvo.id)).trocarSenha).toBe(true);
   });
+
+  it("líder não admin não define senha temporária de membro que lidera outro ministério; admin define", async () => {
+    const alvo = await usuario(admin.igrejaId, "lidera-midia@x.com");
+    await definirLider(db, admin, outroMinId, alvo.id, true);
+    await definirLider(db, admin, minId, alvo.id, false);
+    const [m] = await db
+      .select()
+      .from(schema.membrosMinisterio)
+      .where(and(eq(schema.membrosMinisterio.usuarioId, alvo.id), eq(schema.membrosMinisterio.ministerioId, minId)));
+    await expect(definirSenhaTemporaria(db, lider, m.id, "temporaria-1")).rejects.toBeInstanceOf(ErroAcesso);
+    expect((await ler(alvo.id)).trocarSenha).toBe(false);
+    await definirSenhaTemporaria(db, admin, m.id, "temporaria-1");
+    expect((await ler(alvo.id)).trocarSenha).toBe(true);
+  });
 });
 
 describe("incluir pessoa já cadastrada", () => {
@@ -263,18 +280,20 @@ describe("incluir pessoa já cadastrada", () => {
     await definirLider(db, adm, a, lid.id, true);
   });
 
-  it("líder inclui voluntário que serve em outro ministério; a lista mostra onde ele já serve", async () => {
+  it("admin inclui voluntário que serve em outro ministério; a lista mostra onde ele já serve", async () => {
     const v = await pessoa("Zeca Inc");
     await definirLider(db, adm, b, v.id, false);
-    const antes = await pessoasParaIncluir(db, lid, a);
+    const antes = await pessoasParaIncluir(db, adm, a);
     expect(antes.find((p) => p.usuarioId === v.id)).toEqual({ usuarioId: v.id, nome: "Zeca Inc", ministerios: ["B Inc"] });
-    await incluirPessoaNoMinisterio(db, lid, a, v.id, "voluntario");
+    await incluirPessoaNoMinisterio(db, adm, a, v.id, "voluntario");
     expect(await vinculos(v.id, a)).toMatchObject([{ papel: "voluntario", status: "aprovado" }]);
-    expect((await pessoasParaIncluir(db, lid, a)).some((p) => p.usuarioId === v.id)).toBe(false);
+    expect((await pessoasParaIncluir(db, adm, a)).some((p) => p.usuarioId === v.id)).toBe(false);
   });
 
-  it("líder não-admin não inclui como líder; admin inclui", async () => {
+  it("líder não-admin não lista nem inclui, nem como voluntário; admin inclui como líder", async () => {
     const v = await pessoa("Ana Inc");
+    await expect(pessoasParaIncluir(db, lid, a)).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(incluirPessoaNoMinisterio(db, lid, a, v.id, "voluntario")).rejects.toBeInstanceOf(ErroAcesso);
     await expect(incluirPessoaNoMinisterio(db, lid, a, v.id, "lider")).rejects.toBeInstanceOf(ErroAcesso);
     expect(await vinculos(v.id, a)).toHaveLength(0);
     await incluirPessoaNoMinisterio(db, adm, a, v.id, "lider");
@@ -293,23 +312,23 @@ describe("incluir pessoa já cadastrada", () => {
   it("pessoa de outra igreja fica fora da lista e é recusada", async () => {
     const [ig2] = await db.insert(schema.igrejas).values({ nome: "Outra Inc" }).returning();
     const fora = await pessoa("Fora Inc", "voluntario", ig2.id);
-    expect((await pessoasParaIncluir(db, lid, a)).some((p) => p.usuarioId === fora.id)).toBe(false);
-    await expect(incluirPessoaNoMinisterio(db, lid, a, fora.id, "voluntario")).rejects.toBeInstanceOf(ErroAcesso);
+    expect((await pessoasParaIncluir(db, adm, a)).some((p) => p.usuarioId === fora.id)).toBe(false);
+    await expect(incluirPessoaNoMinisterio(db, adm, a, fora.id, "voluntario")).rejects.toBeInstanceOf(ErroAcesso);
   });
 
   it("pessoa anonimizada não aparece e é recusada", async () => {
     const v = await pessoa("Anon Inc");
     await db.update(schema.usuarios).set({ anonimizadoEm: new Date() }).where(eq(schema.usuarios.id, v.id));
-    expect((await pessoasParaIncluir(db, lid, a)).some((p) => p.usuarioId === v.id)).toBe(false);
-    await expect(incluirPessoaNoMinisterio(db, lid, a, v.id, "voluntario")).rejects.toBeInstanceOf(ErroAcesso);
+    expect((await pessoasParaIncluir(db, adm, a)).some((p) => p.usuarioId === v.id)).toBe(false);
+    await expect(incluirPessoaNoMinisterio(db, adm, a, v.id, "voluntario")).rejects.toBeInstanceOf(ErroAcesso);
   });
 
   it("vínculo pendente vira aprovado; repetir não duplica", async () => {
     const v = await pessoa("Pendente Inc");
     await db.insert(schema.membrosMinisterio).values({ igrejaId, usuarioId: v.id, ministerioId: a, papel: "voluntario", status: "pendente" });
-    expect((await pessoasParaIncluir(db, lid, a)).some((p) => p.usuarioId === v.id)).toBe(true);
-    await incluirPessoaNoMinisterio(db, lid, a, v.id, "voluntario");
-    await incluirPessoaNoMinisterio(db, lid, a, v.id, "voluntario");
+    expect((await pessoasParaIncluir(db, adm, a)).some((p) => p.usuarioId === v.id)).toBe(true);
+    await incluirPessoaNoMinisterio(db, adm, a, v.id, "voluntario");
+    await incluirPessoaNoMinisterio(db, adm, a, v.id, "voluntario");
     expect(await vinculos(v.id, a)).toMatchObject([{ papel: "voluntario", status: "aprovado" }]);
   });
 
@@ -332,16 +351,16 @@ describe("incluir pessoa já cadastrada", () => {
     await definirLider(db, adm, b, m.id, false);
     await definirLider(db, adm, c, m.id, false);
     await db.insert(schema.membrosMinisterio).values({ igrejaId, usuarioId: m.id, ministerioId: (await criarMinisterio(db, adm, "D Inc")).id, papel: "voluntario", status: "pendente" });
-    const lista = await pessoasParaIncluir(db, lid, a);
+    const lista = await pessoasParaIncluir(db, adm, a);
     expect(lista.find((p) => p.usuarioId === m.id)?.ministerios).toEqual(["B Inc"]);
     const nomes = lista.map((p) => p.nome);
     expect(nomes).toEqual([...nomes].sort((x, y) => x.localeCompare(y)));
     expect(nomes[0]).toBe("Aaa Mix Inc");
   });
 
-  it("líder não-admin inclui um admin como voluntário", async () => {
+  it("admin inclui outro admin como voluntário sem mudar o papel global", async () => {
     const alvo = await pessoa("Admin Alvo Inc", "admin");
-    await incluirPessoaNoMinisterio(db, lid, a, alvo.id, "voluntario");
+    await incluirPessoaNoMinisterio(db, adm, a, alvo.id, "voluntario");
     expect(await vinculos(alvo.id, a)).toMatchObject([{ papel: "voluntario", status: "aprovado" }]);
     expect((await nomeUsuario(alvo.id)).papelGlobal).toBe("admin");
   });

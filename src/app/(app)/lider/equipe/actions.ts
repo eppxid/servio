@@ -26,6 +26,7 @@ import {
 } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { aprovarFuncao, aprovarMembro, recusarFuncao } from "@/lib/servir/nucleo";
+import { gravarLinkNovo } from "./link-novo";
 
 const nomeFuncao = z.string().trim().min(2).max(80);
 const nomeMinisterio = z.string().trim().min(2).max(120);
@@ -148,7 +149,7 @@ export async function excluirFuncaoAcao(formData: FormData) {
 const nomePessoa = z.string().trim().min(2).max(60);
 const papelDoConvite = z.enum(["voluntario", "lider", "admin"]).catch("voluntario");
 
-/** Gera o convite pessoal e volta para Membros com o token na URL (a página monta o link). */
+/** Gera o convite pessoal e volta para Membros; o token vai no cookie do link novo (a página monta o link). */
 export async function gerarConvitePessoalAcao(formData: FormData) {
   const ator = await exigirUsuarioSemTroca();
   const id = idSeguro(formData.get("ministerio"));
@@ -167,10 +168,11 @@ export async function gerarConvitePessoalAcao(formData: FormData) {
     papel: papelDoConvite.parse(formData.get("papel")),
   });
   if (pedido) await marcarPedidoAtendido(db(), ator, pedido);
-  redirect(voltar(id, "membros", `&acesso=${token}`));
+  await gravarLinkNovo(token);
+  redirect(voltar(id, "membros"));
 }
 
-/** Inclui no ministério uma pessoa já cadastrada, sem convite. */
+/** Admin inclui no ministério uma pessoa já cadastrada, sem convite. */
 export async function incluirPessoaAcao(formData: FormData) {
   const ator = await exigirUsuarioSemTroca();
   const id = idSeguro(formData.get("ministerio"));
@@ -197,13 +199,20 @@ export async function gerarLinkDoMembroAcao(formData: FormData) {
     .limit(1);
   if (!u) redirect(voltar(id, "membros"));
   const [primeiro, ...resto] = u.nome.trim().split(/\s+/);
-  const { token } = await gerarConvitePessoal(db(), ator, {
-    ministerioId: id,
-    nome: primeiro,
-    sobrenome: resto.join(" "),
-    usuarioId,
-  });
-  redirect(voltar(id, "membros", `&acesso=${token}`));
+  let token: string;
+  try {
+    ({ token } = await gerarConvitePessoal(db(), ator, {
+      ministerioId: id,
+      nome: primeiro,
+      sobrenome: resto.join(" "),
+      usuarioId,
+    }));
+  } catch (e) {
+    if (e instanceof ErroAcesso) redirect(voltar(id, "membros", "&erro=so_admin"));
+    throw e;
+  }
+  await gravarLinkNovo(token);
+  redirect(voltar(id, "membros"));
 }
 
 export async function decidirPedidoAcessoAcao(formData: FormData) {
@@ -223,7 +232,12 @@ export async function senhaTemporariaAcao(formData: FormData) {
   const id = idSeguro(formData.get("ministerio"));
   const senha = z.string().min(SENHA_MINIMA).max(200).safeParse(formData.get("senha"));
   if (!senha.success) redirect(voltar(id, "membros", "&erro=senha"));
-  await definirSenhaTemporaria(db(), ator, idSeguro(formData.get("membro")), senha.data);
+  try {
+    await definirSenhaTemporaria(db(), ator, idSeguro(formData.get("membro")), senha.data);
+  } catch (e) {
+    if (e instanceof ErroAcesso) redirect(voltar(id, "membros", "&erro=so_admin"));
+    throw e;
+  }
   redirect(voltar(id, "membros", "&ok=senha"));
 }
 

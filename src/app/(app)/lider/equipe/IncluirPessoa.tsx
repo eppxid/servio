@@ -26,16 +26,8 @@ function Incluir() {
   );
 }
 
-/** Busca na lista recebida (sem acento nem caixa) e inclui a pessoa escolhida no ministério. */
-export function IncluirPessoa({
-  ministerioId,
-  pessoas,
-  admin,
-}: {
-  ministerioId: number;
-  pessoas: PessoaIncluivel[];
-  admin: boolean;
-}) {
+/** Só do admin: busca na lista recebida (sem acento nem caixa) e inclui a pessoa escolhida no ministério. */
+export function IncluirPessoa({ ministerioId, pessoas }: { ministerioId: number; pessoas: PessoaIncluivel[] }) {
   const [busca, setBusca] = useState("");
   const [escolhida, setEscolhida] = useState<PessoaIncluivel | null>(null);
   const termo = semAcento(busca.trim());
@@ -50,12 +42,10 @@ export function IncluirPessoa({
           <p>
             <b>{escolhida.nome}</b>
           </p>
-          {admin && (
-            <select name="papel" defaultValue="voluntario" className="campo" aria-label="Incluir como">
-              <option value="voluntario">Voluntário</option>
-              <option value="lider">Líder do ministério</option>
-            </select>
-          )}
+          <select name="papel" defaultValue="voluntario" className="campo" aria-label="Incluir como">
+            <option value="voluntario">Voluntário</option>
+            <option value="lider">Líder do ministério</option>
+          </select>
           <div className={estilo.acoes}>
             <button type="button" className="tbtn" onClick={() => setEscolhida(null)}>
               Trocar pessoa

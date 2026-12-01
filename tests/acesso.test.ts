@@ -24,7 +24,15 @@ import {
   usarConvitePrimeiraVez,
 } from "@/lib/acesso/nucleo";
 import { TERMOS_VERSAO } from "@/lib/lgpd/termos";
-import { ErroAcesso, criarMinisterio, definirAdmin, definirLider, VALIDADE_CONVITE_MS, type Ator } from "@/lib/ministerios/nucleo";
+import {
+  ErroAcesso,
+  arquivarMinisterio,
+  criarMinisterio,
+  definirAdmin,
+  definirLider,
+  VALIDADE_CONVITE_MS,
+  type Ator,
+} from "@/lib/ministerios/nucleo";
 
 const avisos = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@/lib/notificar", () => ({ notificarUsuarios: avisos }));
@@ -161,6 +169,7 @@ describe("convite pessoal e 1º uso", () => {
 
   it("link para membro existente só registra o aparelho", async () => {
     const existente = await usuario(admin.igrejaId, "antigo@x.com");
+    await definirLider(db, admin, minId, existente.id, false);
     const antes = (await db.select().from(schema.usuarios)).length;
     const { token } = await gerarConvitePessoal(db, lider, {
       ministerioId: minId,
@@ -455,8 +464,100 @@ describe("pedidos de acesso e administradores", () => {
 
   it("promover revoga o link de acesso ainda não usado", async () => {
     const alvo = await usuario(admin.igrejaId, "promovido-link@x.com");
+    await definirLider(db, admin, minId, alvo.id, false);
     const { token } = await gerarConvitePessoal(db, lider, { ministerioId: minId, nome: "P", sobrenome: "L", usuarioId: alvo.id });
     await definirAdmin(db, admin, alvo.id, true);
+    expect(await lerConvitePessoal(db, token)).toBeNull();
+  });
+});
+
+describe("link de membro: o líder não admin só alcança voluntário do próprio ministério", () => {
+  const link = (ator: Ator, ministerioId: number, usuarioId: number) =>
+    gerarConvitePessoal(db, ator, { ministerioId, nome: "Alvo", sobrenome: "Link", usuarioId });
+
+  it("líder da Mídia não gera link para quem não é da Mídia", async () => {
+    const fora = await usuario(admin.igrejaId, "fora-midia@x.com");
+    await definirLider(db, admin, minId, fora.id, false);
+    await expect(link(outroLider, outroMinId, fora.id)).rejects.toBeInstanceOf(ErroAcesso);
+  });
+
+  it("líder da Mídia não gera link para membro da Mídia que lidera o Louvor; admin gera para o líder do Louvor", async () => {
+    const coLider = await usuario(admin.igrejaId, "lidera-louvor@x.com");
+    await definirLider(db, admin, minId, coLider.id, true);
+    await definirLider(db, admin, outroMinId, coLider.id, false);
+    await expect(link(outroLider, outroMinId, coLider.id)).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(link(admin, minId, lider.id)).resolves.toHaveProperty("token");
+  });
+
+  it("líder da Mídia gera link para voluntário aprovado da Mídia", async () => {
+    const vol = await usuario(admin.igrejaId, "vol-midia@x.com");
+    await definirLider(db, admin, outroMinId, vol.id, false);
+    const { token } = await link(outroLider, outroMinId, vol.id);
+    expect(await lerConvitePessoal(db, token)).toMatchObject({ usuarioId: vol.id });
+  });
+
+  it("vínculo pendente, outra igreja e alvo admin são recusados", async () => {
+    const pendente = await usuario(admin.igrejaId, "pendente-midia@x.com");
+    await db.insert(schema.membrosMinisterio).values({
+      igrejaId: admin.igrejaId,
+      usuarioId: pendente.id,
+      ministerioId: outroMinId,
+      papel: "voluntario",
+      status: "pendente",
+    });
+    await expect(link(outroLider, outroMinId, pendente.id)).rejects.toBeInstanceOf(ErroAcesso);
+
+    const [ig2] = await db.insert(schema.igrejas).values({ nome: "Outra" }).returning();
+    const deFora = await usuario(ig2.id, "outra-igreja@x.com");
+    await expect(link(outroLider, outroMinId, deFora.id)).rejects.toBeInstanceOf(ErroAcesso);
+
+    const adm = await usuario(admin.igrejaId, "admin-midia@x.com", "admin");
+    await definirLider(db, admin, outroMinId, adm.id, false);
+    await expect(link(outroLider, outroMinId, adm.id)).rejects.toBeInstanceOf(ErroAcesso);
+  });
+
+  it("quem lidera só ministério arquivado não conta como líder", async () => {
+    const arquivado = (await criarMinisterio(db, admin, "Arquivado Link")).id;
+    const alvo = await usuario(admin.igrejaId, "lider-arquivado@x.com");
+    await definirLider(db, admin, arquivado, alvo.id, true);
+    await definirLider(db, admin, outroMinId, alvo.id, false);
+    await arquivarMinisterio(db, admin, arquivado, true);
+    await expect(link(outroLider, outroMinId, alvo.id)).resolves.toHaveProperty("token");
+  });
+
+  it("link gerado para voluntário perde a validade quando ele vira líder; o do admin continua", async () => {
+    const alvo = await usuario(admin.igrejaId, "virou-lider@x.com");
+    await definirLider(db, admin, outroMinId, alvo.id, false);
+    const { token } = await link(outroLider, outroMinId, alvo.id);
+    const { token: doAdmin } = await link(admin, outroMinId, alvo.id);
+    await definirLider(db, admin, minId, alvo.id, true);
+    expect(await lerConvitePessoal(db, token)).toBeNull();
+    expect(await usarConvitePrimeiraVez(db, token, { consentimento: false, rotulo: "Windows · Edge" })).toEqual({
+      ok: false,
+      motivo: "invalido",
+    });
+    expect(await lerConvitePessoal(db, doAdmin)).toMatchObject({ usuarioId: alvo.id });
+  });
+
+  it("pedido de aparelho feito antes de o dono virar líder: o líder não admin não aprova; o admin aprova", async () => {
+    const alvo = await usuario(admin.igrejaId, "pedido-virou-lider@x.com");
+    await definirLider(db, admin, outroMinId, alvo.id, false);
+    const { token } = await link(outroLider, outroMinId, alvo.id);
+    const uso = await usarConvitePrimeiraVez(db, token, { consentimento: false, rotulo: "Windows · Edge" });
+    if (!uso.ok) throw new Error("1º uso falhou");
+    const pedido = await pedirAcessoMesmaPessoa(db, token, "Android · Chrome");
+    if (!pedido.ok) throw new Error("pedido falhou");
+    await definirLider(db, admin, minId, alvo.id, true);
+    await expect(decidirPedido(db, outroLider, pedido.pedidoId, true)).rejects.toBeInstanceOf(ErroAcesso);
+    await decidirPedido(db, admin, pedido.pedidoId, true);
+    expect(await situacaoDoPedido(db, pedido.pedidoId, pedido.aparelhoToken)).toMatchObject({ status: "aprovado" });
+  });
+
+  it("link gerado para membro aprovado deixa de valer se ele sai do ministério", async () => {
+    const alvo = await usuario(admin.igrejaId, "saiu-midia@x.com");
+    await definirLider(db, admin, outroMinId, alvo.id, false);
+    const { token } = await link(outroLider, outroMinId, alvo.id);
+    await db.delete(schema.membrosMinisterio).where(eq(schema.membrosMinisterio.usuarioId, alvo.id));
     expect(await lerConvitePessoal(db, token)).toBeNull();
   });
 });
