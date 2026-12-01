@@ -7,7 +7,9 @@ import type { AnyDb } from "@/lib/auth-core";
 import {
   diasDaSemanaNoMes,
   estaIndisponivel,
+  expandirFolgasSemanais,
   indisponiveisNoPeriodo,
+  todaSemana,
   type Indisponibilidade,
 } from "@/lib/disponibilidade";
 
@@ -53,6 +55,46 @@ describe("diasDaSemanaNoMes", () => {
   });
   it("conta terças de fevereiro bissexto de 2028", () => {
     expect(diasDaSemanaNoMes(2028, 2, 2)).toHaveLength(5);
+  });
+});
+
+describe("expandirFolgasSemanais", () => {
+  // 2026-12-02 é uma quarta-feira (3)
+  const quarta = [{ usuarioId: 7, diaSemana: 3 }];
+  const datas = (di: string, df: string) => expandirFolgasSemanais(quarta, di, df).map((i) => i.dataInicio);
+
+  it("período de um dia que cai no dia vira período de um dia", () => {
+    expect(expandirFolgasSemanais(quarta, "2026-12-02", "2026-12-02")).toEqual([
+      { usuarioId: 7, dataInicio: "2026-12-02", dataFim: "2026-12-02" },
+    ]);
+  });
+  it("período de um dia que não cai no dia fica vazio", () => {
+    expect(datas("2026-12-03", "2026-12-03")).toEqual([]);
+  });
+  it("mês inteiro tem 4 ou 5 datas", () => {
+    expect(datas("2026-11-01", "2026-11-30")).toHaveLength(4);
+    expect(datas("2026-12-01", "2026-12-31")).toEqual([
+      "2026-12-02",
+      "2026-12-09",
+      "2026-12-16",
+      "2026-12-23",
+      "2026-12-30",
+    ]);
+  });
+  it("sete dias começando em outro dia da semana têm uma data", () => {
+    expect(datas("2026-12-04", "2026-12-10")).toEqual(["2026-12-09"]);
+  });
+  it("cruza o ano", () => {
+    expect(datas("2026-12-28", "2027-01-08")).toEqual(["2026-12-30", "2027-01-06"]);
+  });
+  it("período vazio devolve lista vazia", () => {
+    expect(datas("2026-12-09", "2026-12-02")).toEqual([]);
+  });
+});
+
+describe("todaSemana", () => {
+  it("concorda o artigo com o nome do dia", () => {
+    expect([0, 3, 6].map(todaSemana)).toEqual(["todo domingo", "toda quarta", "todo sábado"]);
   });
 });
 

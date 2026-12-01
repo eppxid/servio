@@ -157,6 +157,22 @@ export const indisponibilidades = pgTable(
   (t) => [index("indisponibilidades_usuario").on(t.usuarioId, t.dataFim)],
 );
 
+/** Dia da semana (0 = domingo) em que o usuário nunca pode. */
+export const folgasSemanais = pgTable(
+  "folgas_semanais",
+  {
+    id: serial("id").primaryKey(),
+    igrejaId: integer("igreja_id").notNull().references(() => igrejas.id),
+    usuarioId: integer("usuario_id").notNull().references(() => usuarios.id, { onDelete: "cascade" }),
+    diaSemana: integer("dia_semana").notNull(),
+    criadoEm: ts("criado_em").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("folgas_semanais_unica").on(t.usuarioId, t.diaSemana),
+    check("folgas_semanais_dia_valido", sql`${t.diaSemana} between 0 and 6`),
+  ],
+);
+
 export const escalas = pgTable(
   "escalas",
   {

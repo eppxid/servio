@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { indisponibilidades } from "@/db/schema";
 import { exigirUsuario } from "@/lib/auth";
+import type { AnyDb } from "@/lib/auth-core";
+import { gravarFolgasSemanais } from "./semanais";
 
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DIAS = 366;
@@ -17,6 +19,13 @@ const somarDia = (iso: string, n: number) => {
 
 function volta(chave: "ok" | "erro", valor: string): never {
   redirect(`/folgas?${chave}=${encodeURIComponent(valor)}`);
+}
+
+/** Grava os dias da semana marcados em "Folga toda semana". */
+export async function salvarFolgasSemanais(formData: FormData) {
+  const usuario = await exigirUsuario();
+  await gravarFolgasSemanais(db() as unknown as AnyDb, usuario, formData.getAll("dias"));
+  volta("ok", "Folga semanal salva");
 }
 
 /** Marca folga do dia (ou do período, com `ate`). */

@@ -92,6 +92,12 @@ export async function exportarDados(db: AnyDb, ator: Ator, agora = new Date()) {
     .where(and(eq(t.indisponibilidades.usuarioId, ator.id), eq(t.indisponibilidades.igrejaId, ator.igrejaId)))
     .orderBy(asc(t.indisponibilidades.dataInicio));
 
+  const folgasSemanais = await db
+    .select({ diaSemana: t.folgasSemanais.diaSemana })
+    .from(t.folgasSemanais)
+    .where(and(eq(t.folgasSemanais.usuarioId, ator.id), eq(t.folgasSemanais.igrejaId, ator.igrejaId)))
+    .orderBy(asc(t.folgasSemanais.diaSemana));
+
   const trocasBrutas = await db
     .select({
       solicitanteId: t.trocas.solicitanteId,
@@ -179,6 +185,7 @@ export async function exportarDados(db: AnyDb, ator: Ator, agora = new Date()) {
     ministerios,
     escalas,
     indisponibilidades,
+    folgasSemanais,
     trocas,
     mensagens,
     reconhecimentos: reconhecimentosLista,
@@ -194,6 +201,7 @@ async function anonimizar(db: AnyDb, alvo: { id: number; igrejaId: number }, fei
     const tx = txBruto as unknown as AnyDb;
     const id = alvo.id;
     await tx.delete(t.indisponibilidades).where(eq(t.indisponibilidades.usuarioId, id));
+    await tx.delete(t.folgasSemanais).where(eq(t.folgasSemanais.usuarioId, id));
     await tx.delete(t.pushInscricoes).where(eq(t.pushInscricoes.usuarioId, id));
     await tx.delete(t.fotos).where(eq(t.fotos.usuarioId, id));
     await tx.delete(t.mensagens).where(eq(t.mensagens.usuarioId, id));
