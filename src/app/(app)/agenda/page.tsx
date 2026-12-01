@@ -5,6 +5,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/db";
 import { indisponibilidades } from "@/db/schema";
 import type { AnyDb } from "@/lib/auth-core";
+import { diasDeFolgaSemanal, folgasSemanaisDoUsuario } from "@/lib/disponibilidade";
 import { exigirUsuarioSemTroca } from "@/lib/ministerios/sessao";
 import { contarPassagensPorEvento } from "@/lib/passagens/nucleo";
 import { FUSO } from "@/lib/recorrencia";
@@ -60,7 +61,10 @@ export default async function Agenda({
       ),
     )
     .orderBy(asc(indisponibilidades.dataInicio));
-  const folgas = periodos.flatMap((p) => diasDoPeriodo(p.inicio, p.fim));
+  const semanais = await folgasSemanaisDoUsuario(ator, banco);
+  const folgas = [
+    ...new Set([...periodos.flatMap((p) => diasDoPeriodo(p.inicio, p.fim)), ...diasDeFolgaSemanal(semanais, hoje)]),
+  ];
   const escalas: EscalaDoDia[] = itens.map((i) => {
     const r = repertorios.get(i.escalaId);
     return {

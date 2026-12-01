@@ -4,8 +4,10 @@ import { Cabecalho } from "@/components/Cabecalho";
 import { db } from "@/db";
 import { indisponibilidades } from "@/db/schema";
 import { exigirUsuario } from "@/lib/auth";
+import { diasDeFolgaSemanal, folgasSemanaisDoUsuario, NOMES_DIA_SEMANA, todaSemana } from "@/lib/disponibilidade";
 import { FUSO } from "@/lib/recorrencia";
-import { excluirIndisponibilidade, incluirDiasDaSemana } from "../perfil/acoes";
+import { excluirIndisponibilidade } from "../perfil/acoes";
+import { salvarFolgasSemanais } from "./acoes";
 import { CalendarioFolgas } from "./CalendarioFolgas";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +21,7 @@ function diasDoPeriodo(inicio: string, fim: string): string[] {
 }
 
 const br = (iso: string) => iso.split("-").reverse().join("/");
-const DIAS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+const maiuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
 export default async function Folgas({
   searchParams,
@@ -40,7 +42,10 @@ export default async function Folgas({
       ),
     )
     .orderBy(asc(indisponibilidades.dataInicio));
-  const folgas = periodos.flatMap((p) => diasDoPeriodo(p.inicio, p.fim));
+  const semanais = await folgasSemanaisDoUsuario(usuario);
+  const diasSemana = semanais.map((s) => s.diaSemana);
+  const avulsas = periodos.flatMap((p) => diasDoPeriodo(p.inicio, p.fim));
+  const folgas = [...new Set([...avulsas, ...diasDeFolgaSemanal(semanais, hoje)])];
 
   return (
     <div className="tela">
@@ -55,17 +60,29 @@ export default async function Folgas({
           {ok}
         </p>
       )}
-      <CalendarioFolgas folgas={folgas} />
+      <CalendarioFolgas
+        folgas={folgas}
+        avulsas={avulsas}
+        diasSemana={diasSemana}
+        rotulosSemana={NOMES_DIA_SEMANA.map((_, i) => todaSemana(i))}
+      />
       <section data-enter>
         <h2 className="card__title" style={{ margin: "4px 4px 8px" }}>
           Próximas folgas
         </h2>
-        {periodos.length === 0 ? (
+        {periodos.length === 0 && diasSemana.length === 0 ? (
           <p className="muted" style={{ padding: "0 4px" }}>
             Nenhuma folga marcada.
           </p>
         ) : (
           <div className="list">
+            {diasSemana.map((d) => (
+              <div key={`semana-${d}`} className="row">
+                <span className="row__tx">
+                  <b>{maiuscula(todaSemana(d))}</b>
+                </span>
+              </div>
+            ))}
             {periodos.map((p) => (
               <div key={p.id} className="row">
                 <span className="row__tx">
@@ -82,33 +99,29 @@ export default async function Folgas({
           </div>
         )}
       </section>
-      <details className="card">
-        <summary className="card__title" style={{ cursor: "pointer" }}>
-          Folga em todo dia da semana de um mês
-        </summary>
-        <form action={incluirDiasDaSemana} style={{ display: "grid", gap: 12, marginTop: 12 }}>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="rotulo">
-              Dia da semana
-              <select name="diaSemana" className="campo" defaultValue="0">
-                {DIAS.map((nome, i) => (
-                  <option key={nome} value={i}>
-                    {nome}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="rotulo">
-              Mês
-              <input name="mes" type="month" required className="campo" />
-            </label>
+      <section className="card">
+        <h2 className="card__title">Folga toda semana</h2>
+        {/* A chave remonta as caixas quando o que está salvo muda. */}
+        <form key={diasSemana.join()} action={salvarFolgasSemanais} style={{ display: "grid", gap: 12, marginTop: 12 }}>
+          <div className="grid grid-cols-2 gap-x-3">
+            {NOMES_DIA_SEMANA.map((nome, i) => (
+              <label key={nome} className="flex min-h-11 items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  name="dias"
+                  value={i}
+                  defaultChecked={diasSemana.includes(i)}
+                  className="caixa size-5"
+                />
+                {nome}
+              </label>
+            ))}
           </div>
-          <input type="hidden" name="motivo" value="" />
           <button type="submit" className="tbtn tbtn--p">
-            Marcar os dias
+            Salvar
           </button>
         </form>
-      </details>
+      </section>
     </div>
   );
 }

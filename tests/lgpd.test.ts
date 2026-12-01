@@ -116,6 +116,11 @@ beforeAll(async () => {
     { igrejaId, usuarioId: ana.id, dataInicio: "2026-12-01", dataFim: "2026-12-01", motivo: "viagem-da-ana" },
     { igrejaId, usuarioId: bia.id, dataInicio: "2026-12-02", dataFim: "2026-12-02", motivo: "motivo-da-bia" },
   ]);
+  await db.insert(schema.folgasSemanais).values([
+    { igrejaId, usuarioId: ana.id, diaSemana: 5 },
+    { igrejaId, usuarioId: ana.id, diaSemana: 1 },
+    { igrejaId, usuarioId: bia.id, diaSemana: 3 },
+  ]);
   await db.insert(reconhecimentos).values([
     { igrejaId, ministerioId, deUsuario: bia.id, paraUsuario: ana.id, texto: "obrigado-ana" },
     { igrejaId, ministerioId, deUsuario: ana.id, paraUsuario: bia.id, texto: "valeu-bia" },
@@ -167,6 +172,11 @@ describe("exportação", () => {
       expect(json).not.toContain(deBia);
     }
     expect(json).not.toContain(ana.senhaHash);
+  });
+
+  it("traz só as folgas semanais do titular, em ordem de dia", async () => {
+    const { folgasSemanais } = await exportarDados(db, ana, AGORA);
+    expect(folgasSemanais).toEqual([{ diaSemana: 1 }, { diaSemana: 5 }]);
   });
 
   it("foto JPEG sai com o tipo certo no arquivo exportado (art. 18 V)", async () => {
@@ -225,6 +235,8 @@ describe("exclusão da conta", () => {
       db.select().from(tabela).where(eq(tabela.usuarioId, bia.id));
     expect(await doUsuario(schema.mensagens)).toHaveLength(0);
     expect(await doUsuario(schema.indisponibilidades)).toHaveLength(0);
+    const semanais = await db.select().from(schema.folgasSemanais);
+    expect(semanais.map((f) => f.usuarioId)).toEqual([ana.id, ana.id]);
     expect(await db.select().from(reconhecimentos).where(eq(reconhecimentos.deUsuario, bia.id))).toHaveLength(0);
     expect(await db.select().from(reconhecimentos).where(eq(reconhecimentos.paraUsuario, bia.id))).toHaveLength(0);
 

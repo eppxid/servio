@@ -3,11 +3,27 @@
 import { useEffect, useMemo, useState } from "react";
 import { Calendario, type DiaDoCalendario } from "@/components/app/Calendario";
 import { FolhaInferior } from "@/components/app/FolhaInferior";
-import { nomeDoDia } from "@/components/app/calendario-grade";
+import { hojeIso, nomeDoDia } from "@/components/app/calendario-grade";
 import { desmarcarFolga, marcarFolga } from "./acoes";
 
-/** Toque no dia abre a folha para marcar (com período opcional) ou desmarcar a folga. */
-export function CalendarioFolgas({ folgas }: { folgas: string[] }) {
+/**
+ * Toque no dia abre a folha para marcar (com período opcional) ou desmarcar a folga.
+ * A folga semanal não se desmarca por aqui: a folha só aponta para "Folga toda semana".
+ */
+export function CalendarioFolgas({
+  folgas,
+  avulsas,
+  diasSemana,
+  rotulosSemana,
+}: {
+  /** Todos os dias de folga (períodos e semanais), para pintar o calendário. */
+  folgas: string[];
+  /** Só os dias vindos de períodos: são os que o botão desmarca. */
+  avulsas: string[];
+  diasSemana: number[];
+  /** "toda quarta"… na ordem domingo a sábado. */
+  rotulosSemana: string[];
+}) {
   const [dia, setDia] = useState<string | null>(null);
   // Cada ação recarrega a página com dados novos: fecha a folha.
   useEffect(() => setDia(null), [folgas]);
@@ -16,7 +32,11 @@ export function CalendarioFolgas({ folgas }: { folgas: string[] }) {
     for (const f of folgas) mapa[f] = { tipo: "folga" };
     return mapa;
   }, [folgas]);
-  const marcada = dia ? folgas.includes(dia) : false;
+  const avulsa = dia ? avulsas.includes(dia) : false;
+  // Dia passado não conta: a folga semanal só aparece de hoje em diante.
+  const diaSemana = dia && dia >= hojeIso() ? new Date(`${dia}T12:00:00Z`).getUTCDay() : -1;
+  const semanal = diasSemana.includes(diaSemana);
+  const marcada = avulsa || semanal;
 
   return (
     <>
@@ -36,17 +56,28 @@ export function CalendarioFolgas({ folgas }: { folgas: string[] }) {
         titulo={dia ? (marcada ? `Folga em ${nomeDoDia(dia)}` : `Folga em ${nomeDoDia(dia)}?`) : "Folga"}
         descricao="O líder não escala você nos dias de folga."
       >
+        {semanal && (
+          <p className="muted" style={{ padding: "0 12px 8px" }}>
+            Folga {rotulosSemana[diaSemana]}: altere em Folga toda semana
+          </p>
+        )}
         {dia && (
-          <form action={marcada ? desmarcarFolga : marcarFolga} className="space-y-3" style={{ padding: "0 12px 4px" }}>
+          <form
+            key={dia}
+            action={avulsa ? desmarcarFolga : marcarFolga}
+            className="space-y-3"
+            style={{ padding: "0 12px 4px" }}
+          >
             <input type="hidden" name="dia" value={dia} />
-            {!marcada && (
+            {!avulsa && (
+              // Num dia de folga semanal só faz sentido marcar um período que começa nele.
               <label className="rotulo">
-                Até (opcional, para um período)
-                <input name="ate" type="date" min={dia} className="campo" />
+                {semanal ? "Até (para um período que começa neste dia)" : "Até (opcional, para um período)"}
+                <input name="ate" type="date" min={dia} required={semanal} className="campo" />
               </label>
             )}
             <button type="submit" className="tbtn tbtn--p" style={{ width: "100%" }}>
-              {marcada ? "Remover folga" : "Marcar folga"}
+              {avulsa ? "Remover folga" : semanal ? "Marcar período" : "Marcar folga"}
             </button>
           </form>
         )}
