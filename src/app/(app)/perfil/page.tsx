@@ -7,6 +7,7 @@ import type { AnyDb } from "@/lib/auth-core";
 import { exigirUsuario, sessao } from "@/lib/auth";
 import { listarAparelhos } from "@/lib/acesso/nucleo";
 import { versoesDeFoto } from "@/lib/foto/nucleo";
+import { BotaoVerTutorial } from "@/components/tutorial/BotaoVerTutorial";
 import { FotoPerfil } from "./FotoPerfil";
 import { mudarSenha, removerAparelho, salvarPerfil } from "./acoes";
 
@@ -80,6 +81,8 @@ export default async function Perfil({
           <span>Reconhecimento e conquistas</span>
         </span>
       </Link>
+
+      <BotaoVerTutorial />
 
       <TemaPerfil />
 
