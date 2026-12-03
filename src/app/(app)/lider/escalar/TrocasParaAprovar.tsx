@@ -17,7 +17,7 @@ export interface TrocaPendente {
 export function TrocasParaAprovar({ trocas }: { trocas: TrocaPendente[] }) {
   if (trocas.length === 0) return null;
   return (
-    <section aria-labelledby="trocas-titulo" className={estilo.trocas}>
+    <section aria-labelledby="trocas-titulo" data-tour="escalar-trocas" className={estilo.trocas}>
       <div className={estilo.titulo}>
         <h2 id="trocas-titulo">Trocas para aprovar</h2>
         <span className={estilo.contador} aria-label={`${trocas.length} ${trocas.length === 1 ? "troca" : "trocas"}`}>

@@ -81,7 +81,7 @@ export default async function Painel({
         </button>
       </form>
 
-      <ul className="stats" data-enter>
+      <ul className="stats" data-enter data-tour="painel-resumo">
         {cartoes.map((c) => (
           <li key={c.rotulo} className="stat">
             <span className="stat__label">{c.rotulo}</span>
@@ -124,7 +124,7 @@ export default async function Painel({
       <section className="card space-y-3">
         <div className="card__head !mb-0">
           <h2 className="card__title">Escalas por voluntário</h2>
-          <a href={csv("voluntarios")} className="btn btn--sm">
+          <a href={csv("voluntarios")} className="btn btn--sm" data-tour="painel-csv">
             Baixar CSV
           </a>
         </div>

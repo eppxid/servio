@@ -8,9 +8,10 @@ import { IconeApp, type NomeIcone } from "./icones";
 export function AcaoPrincipal({
   href,
   icone,
+  tour,
   children,
   ...botao
-}: { href?: string; icone?: NomeIcone; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+}: { href?: string; icone?: NomeIcone; tour?: string; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
   const conteudo = (
     <>
       {icone && <IconeApp nome={icone} />}
@@ -21,11 +22,11 @@ export function AcaoPrincipal({
     <>
       <div className="cta-espaco" aria-hidden="true" />
       {href ? (
-        <Link href={href} className="cta">
+        <Link href={href} className="cta" data-tour={tour}>
           {conteudo}
         </Link>
       ) : (
-        <button type="button" {...botao} className="cta">
+        <button type="button" {...botao} className="cta" data-tour={tour}>
           {conteudo}
         </button>
       )}

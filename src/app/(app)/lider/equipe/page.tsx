@@ -97,7 +97,7 @@ export default async function Equipe({
         titulo="Equipe"
       />
       {meus.length > 1 && (
-        <nav aria-label="Ministério" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        <nav aria-label="Ministério" data-tour="equipe-ministerio" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {meus.map((x) => (
             <Link
               key={x.id}
@@ -111,7 +111,7 @@ export default async function Equipe({
         </nav>
       )}
 
-      <nav aria-label="Seções da equipe" className={estilo.abas}>
+      <nav aria-label="Seções da equipe" data-tour="equipe-abas" className={estilo.abas}>
         {abasValidas.map((a) => (
           <Link key={a} href={href(a)} className={`${estilo.aba} ${a === aba ? estilo.ativa : ""}`} aria-current={a === aba ? "page" : undefined}>
             {rotulo[a]}
@@ -161,7 +161,7 @@ export default async function Equipe({
               ))}
             </section>
           )}
-          <section aria-label="Pedidos pendentes" style={{ display: "grid", gap: 12 }}>
+          <section aria-label="Pedidos pendentes" data-tour="equipe-pedidos" style={{ display: "grid", gap: 12 }}>
             {equipe.pedidos.map((p) => (
               <div key={p.membroId} className={estilo.pedido}>
                 <div className={estilo.quem}>
@@ -295,7 +295,7 @@ export default async function Equipe({
             </section>
           )}
           {admin && (
-            <section aria-label="Incluir pessoa já cadastrada" className={estilo.convite}>
+            <section aria-label="Incluir pessoa já cadastrada" data-tour="equipe-incluir" className={estilo.convite}>
               <b>Incluir pessoa já cadastrada</b>
               {pessoasParaIncluirLista.length > 0 ? (
                 <IncluirPessoa ministerioId={escolhido.id} pessoas={pessoasParaIncluirLista} />
@@ -304,7 +304,7 @@ export default async function Equipe({
               )}
             </section>
           )}
-          <section aria-label="Convidar pessoa" className={estilo.convite}>
+          <section aria-label="Convidar pessoa" data-tour="equipe-convite" className={estilo.convite}>
             <b>Convidar pessoa</b>
             <p>O link vale por 14 dias. Compartilhe pelo WhatsApp.</p>
             <form action={gerarConvitePessoalAcao} className={estilo.bloco}>
@@ -362,7 +362,7 @@ export default async function Equipe({
       )}
 
       {equipe && escolhido && aba === "funcoes" && (
-        <section aria-label="Funções do ministério" style={{ display: "grid", gap: 8 }}>
+        <section aria-label="Funções do ministério" data-tour="equipe-funcoes" style={{ display: "grid", gap: 8 }}>
           <div className="list">
             {equipe.funcoes.map((f) => (
               <div key={f.id} className="row">

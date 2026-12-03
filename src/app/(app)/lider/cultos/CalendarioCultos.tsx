@@ -91,7 +91,7 @@ export function CalendarioCultos({
   const lista = dia ? (porDia.get(dia) ?? []) : (futuros.length > 0 ? futuros : cultos).slice(0, PROXIMOS);
 
   return (
-    <div className="duas-colunas">
+    <div className="duas-colunas" data-tour="cultos-calendario">
       <Calendario
         mes={mes}
         aoMudarMes={(novo) => router.push(`/lider/cultos?mes=${novo}${todos ? "&todos=1" : ""}`)}

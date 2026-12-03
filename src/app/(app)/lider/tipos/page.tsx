@@ -22,7 +22,7 @@ export default async function Tipos() {
         </Link>
       </Cabecalho>
       {tipos.length === 0 ? (
-        <section className="list vazio">
+        <section className="list vazio" data-tour="tipos-lista">
           {admin ? (
             <>
               <p>Nenhum tipo de culto ainda. Crie um culto que se repete toda semana para definir as vagas dele.</p>
@@ -37,7 +37,7 @@ export default async function Tipos() {
           )}
         </section>
       ) : (
-        <section className="list">
+        <section className="list" data-tour="tipos-lista">
           {tipos.map((t) => (
             <Link key={t.id} href={`/lider/tipos/${t.id}`} className="row">
               <span className="row__tx">

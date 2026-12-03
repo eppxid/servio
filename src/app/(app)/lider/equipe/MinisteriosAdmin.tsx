@@ -20,7 +20,7 @@ export async function MinisteriosAdmin({ ator }: { ator: Ator }) {
   const ativos = todos.filter((m) => !m.arquivadoEm);
 
   return (
-    <section aria-label="Ministérios da igreja" className={estilo.bloco}>
+    <section aria-label="Ministérios da igreja" data-tour="equipe-ministerios-admin" className={estilo.bloco}>
       <div className="list">
         {ativos.map((m) => (
           <details key={m.id} className="row" style={{ display: "block" }}>

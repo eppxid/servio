@@ -281,7 +281,7 @@ export function EscalarCliente({
                 Revisar
               </Link>
             )}
-            <button type="button" className="cta" disabled={pendente || rascunhos === 0} onClick={() => setConfirmando(true)}>
+            <button type="button" className="cta" data-tour="escalar-publicar" disabled={pendente || rascunhos === 0} onClick={() => setConfirmando(true)}>
               Publicar mês
             </button>
           </div>
@@ -291,13 +291,14 @@ export function EscalarCliente({
           <button
             type="button"
             className="tbtn tbtn--p"
+            data-tour="escalar-publicar"
             style={{ height: 48 }}
             disabled={pendente || rascunhos === 0}
             onClick={() => setConfirmando(true)}
           >
             Publicar mês
           </button>
-          <AcaoPrincipal icone="magia" disabled={pendente} onClick={aoSugerir}>
+          <AcaoPrincipal icone="magia" tour="escalar-sugerir" disabled={pendente} onClick={aoSugerir}>
             {pendente ? "Trabalhando…" : "Sugerir escala do mês"}
           </AcaoPrincipal>
         </>
