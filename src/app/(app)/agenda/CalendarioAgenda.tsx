@@ -100,6 +100,7 @@ export function CalendarioAgenda({
   return (
     <>
       <Calendario
+        tour="agenda-calendario"
         mesInicial={diaInicial?.slice(0, 7)}
         aoMudarMes={setMes}
         dias={dias}

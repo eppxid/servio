@@ -95,7 +95,7 @@ export default async function Inicio({
       ))}
 
       {proxima ? (
-        <section className={css.hero} data-enter aria-label="Próxima escala">
+        <section className={css.hero} data-enter data-tour="inicio-escala" aria-label="Próxima escala">
           <div className={css.quando}>
             <div className={css.data} aria-hidden="true">
               <b>{formatInTimeZone(proxima.evento.inicio, FUSO, "d")}</b>

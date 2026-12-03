@@ -35,7 +35,7 @@ export function RespostaEscala({
         {status === "pendente" && (
           <form action={confirmarNoInicio}>
             <input type="hidden" name="item" value={itemId} />
-            <button type="submit" className={`${css.grande} ${css.sim}`} aria-label="Confirmar presença">
+            <button type="submit" className={`${css.grande} ${css.sim}`} aria-label="Confirmar presença" data-tour="inicio-confirmar">
               Confirmar
             </button>
           </form>

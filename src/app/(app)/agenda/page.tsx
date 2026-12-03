@@ -98,7 +98,7 @@ export default async function Agenda({
   return (
     <div className="tela">
       <Cabecalho eyebrow="Suas escalas" titulo="Agenda">
-        <details>
+        <details data-tour="agenda-celular">
           <summary className="tbtn tbtn--soft">Calendário do celular</summary>
           <div className="card space-y-3 text-sm" style={{ marginTop: 8 }}>
             {token ? (
