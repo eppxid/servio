@@ -28,6 +28,7 @@ export function Calendario({
   selecionado,
   aoEscolherDia,
   legenda,
+  tour,
 }: {
   mes?: string;
   mesInicial?: string;
@@ -36,6 +37,7 @@ export function Calendario({
   selecionado?: string | null;
   aoEscolherDia?: (dataIso: string) => void;
   legenda?: React.ReactNode;
+  tour?: string;
 }) {
   const hoje = hojeIso();
   const [mesInterno, setMesInterno] = useState(mesInicial ?? hoje.slice(0, 7));
@@ -50,7 +52,7 @@ export function Calendario({
   };
 
   return (
-    <div className="cal">
+    <div className="cal" data-tour={tour}>
       <div className="cal__nav">
         <button type="button" onClick={() => irPara(-1)} aria-label="Mês anterior">
           <IconeApp nome="esq" />

@@ -38,13 +38,13 @@ export function Casca({
           {ehLider && (
             <form action={definirModo}>
               <input type="hidden" name="modo" value={lider ? "voluntario" : "lider"} />
-              <button type="submit" role="switch" aria-checked={lider} aria-label="Modo líder" className={`modo${lider ? " is-on" : ""}`}>
+              <button type="submit" role="switch" data-tour="modo-lider" aria-checked={lider} aria-label="Modo líder" className={`modo${lider ? " is-on" : ""}`}>
                 Líder
                 <i aria-hidden="true" />
               </button>
             </form>
           )}
-          <Link href="/perfil" className="top__link" aria-label="Perfil">
+          <Link href="/perfil" data-tour="avatar" className="top__link" aria-label="Perfil">
             <Avatar nome={nome} usuarioId={usuarioId} fotoVersao={fotoVersao} className="top__avatar" />
           </Link>
         </div>

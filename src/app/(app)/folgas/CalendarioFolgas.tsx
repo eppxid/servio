@@ -41,6 +41,7 @@ export function CalendarioFolgas({
   return (
     <>
       <Calendario
+        tour="folgas-calendario"
         dias={dias}
         selecionado={dia}
         aoEscolherDia={setDia}

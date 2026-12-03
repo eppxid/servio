@@ -81,7 +81,7 @@ export default function AtivarAvisos() {
   }
 
   return (
-    <section className="card space-y-3">
+    <section className="card space-y-3" data-tour="perfil-avisos">
       <h2 className="card__title">Avisos no celular</h2>
       {estado === "carregando" && <p className="text-sm text-muted">Verificando…</p>}
       {estado === "ios-instalar" && (

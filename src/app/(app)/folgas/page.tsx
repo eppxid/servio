@@ -99,7 +99,7 @@ export default async function Folgas({
           </div>
         )}
       </section>
-      <section className="card">
+      <section className="card" data-tour="folgas-semanais">
         <h2 className="card__title">Folga toda semana</h2>
         {/* A chave remonta as caixas quando o que está salvo muda. */}
         <form key={diasSemana.join()} action={salvarFolgasSemanais} style={{ display: "grid", gap: 12, marginTop: 12 }}>

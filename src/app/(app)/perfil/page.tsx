@@ -67,14 +67,14 @@ export default async function Perfil({
         </button>
       </form>
 
-      <Link href="/perfil/servir" className="card row" style={{ minHeight: 0 }}>
+      <Link href="/perfil/servir" data-tour="perfil-servir" className="card row" style={{ minHeight: 0 }}>
         <span className="row__tx">
           <b>Onde quero servir</b>
           <span>Escolha ministérios e funções</span>
         </span>
       </Link>
 
-      <Link href="/reconhecimento" className="card row" style={{ minHeight: 0 }}>
+      <Link href="/reconhecimento" data-tour="perfil-reconhecimento" className="card row" style={{ minHeight: 0 }}>
         <span className="row__tx">
           <b>Meus pontos e medalhas</b>
           <span>Reconhecimento e conquistas</span>
