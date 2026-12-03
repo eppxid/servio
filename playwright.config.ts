@@ -12,6 +12,9 @@ const env = {
   SESSION_SECRET: "e2e-segredo-de-sessao-com-mais-de-32-caracteres",
   CRON_SECRET: "e2e-cron",
   PG_LOCAL_PORT: String(PG_PORT),
+  // Desliga a abertura automática do tutorial nos specs (o overlay bloquearia os cliques).
+  // Só vale aqui: não vai para o .env de produção. O spec zz-tutorial abre pelo Perfil.
+  SERVIO_TUTORIAL_AUTO: "0",
 };
 
 export default defineConfig({

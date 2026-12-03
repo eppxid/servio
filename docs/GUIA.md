@@ -10,6 +10,13 @@ O app lembra a última escolha. O botão **⋯** (Mais opções) abre as telas e
 
 Os prints abaixo são de um celular (390 × 844).
 
+## Tutorial
+
+O tutorial abre sozinho no primeiro acesso de cada perfil: voluntário, líder e administrador.
+Ele mostra as telas passo a passo. Toque em **Seguir** para avançar e em **Voltar** para rever.
+Não há botão para pular. Ao tocar em **Concluir**, o app grava a conclusão.
+Para ver de novo, abra **Perfil** e toque em **Ver o tutorial de novo**.
+
 ## Instalar no celular
 
 O app funciona no navegador. Instale na tela inicial para abrir como app e receber avisos.
