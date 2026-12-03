@@ -24,7 +24,7 @@ export default async function NovoEvento({
           {erro}
         </p>
       )}
-      <form action={criarEvento} className="space-y-4">
+      <form action={criarEvento} className="space-y-4" data-tour="novo-culto-form">
         <label className="rotulo">
           Título
           <input name="titulo" required maxLength={120} autoComplete="off" className="campo" />

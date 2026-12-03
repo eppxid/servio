@@ -45,13 +45,13 @@ export default async function Cultos({ searchParams }: { searchParams: Promise<{
             {todos ? "Só os meus" : "Ver todos os ministérios"}
           </Link>
         )}
-        <Link href="/lider/tipos" className="tbtn tbtn--soft">
+        <Link href="/lider/tipos" className="tbtn tbtn--soft" data-tour="cultos-tipos">
           Tipos de culto
         </Link>
       </Cabecalho>
       <CalendarioCultos mes={mes} cultos={cultos} todos={todos}>
         {admin && (
-          <AcaoPrincipal href="/eventos/novo" icone="adicionar">
+          <AcaoPrincipal href="/eventos/novo" icone="adicionar" tour="cultos-novo">
             Novo culto
           </AcaoPrincipal>
         )}
