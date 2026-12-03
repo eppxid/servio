@@ -26,6 +26,20 @@ const ROTAS_VALIDAS = new Set([
   "/lider/tipos", "/eventos/novo", "/lider/escalar", "/painel",
 ]);
 const ABAS_EQUIPE = new Set(["pedidos", "membros", "funcoes", "ministerios"]);
+const ROTA_DO_ALVO: Record<string, string> = {
+  "aba-inicio": "/inicio", "inicio-escala": "/inicio", "inicio-confirmar": "/inicio", "modo-lider": "/inicio", avatar: "/inicio",
+  "aba-agenda": "/agenda", "agenda-calendario": "/agenda", "agenda-celular": "/agenda",
+  "aba-folgas": "/folgas", "folgas-calendario": "/folgas", "folgas-semanais": "/folgas",
+  "aba-perfil": "/perfil", "perfil-servir": "/perfil", "perfil-avisos": "/perfil", "perfil-reconhecimento": "/perfil",
+  "aba-equipe": "/lider/equipe", "equipe-ministerio": "/lider/equipe", "equipe-abas": "/lider/equipe",
+  "equipe-funcoes": "/lider/equipe?aba=funcoes", "equipe-convite": "/lider/equipe?aba=membros",
+  "equipe-incluir": "/lider/equipe?aba=membros", "equipe-pedidos": "/lider/equipe?aba=pedidos",
+  "equipe-ministerios-admin": "/lider/equipe?aba=ministerios",
+  "aba-cultos": "/lider/cultos", "cultos-calendario": "/lider/cultos", "cultos-tipos": "/lider/cultos", "cultos-novo": "/lider/cultos",
+  "tipos-lista": "/lider/tipos", "novo-culto-form": "/eventos/novo",
+  "aba-escalar": "/lider/escalar", "escalar-sugerir": "/lider/escalar", "escalar-publicar": "/lider/escalar", "escalar-trocas": "/lider/escalar",
+  "aba-painel": "/painel", "painel-resumo": "/painel", "painel-csv": "/painel",
+};
 const SO_ADMIN = ["cultos-novo", "novo-culto-form", "equipe-incluir", "equipe-ministerios-admin"];
 
 const { admin, lider, voluntario } = ROTEIROS;
@@ -43,6 +57,10 @@ describe.each(todos)("roteiro %s", (_nome, roteiro) => {
       const aba = new URLSearchParams(query).get("aba");
       if (aba) expect(ABAS_EQUIPE, passo.rota).toContain(aba);
     }
+  });
+
+  it("cada alvo fica na rota da tabela", () => {
+    for (const passo of roteiro) if (passo.alvo) expect(passo.rota, passo.alvo).toBe(ROTA_DO_ALVO[passo.alvo]);
   });
 
   it("título curto, texto curto e nada vazio", () => {
@@ -72,6 +90,15 @@ describe("tamanhos e relações", () => {
     let i = 0;
     for (const passo of admin) if (passo === lider[i]) i++;
     expect(i).toBe(lider.length);
+  });
+
+  it("os 4 passos de admin ficam nas posições certas", () => {
+    const i = (alvo: string) => admin.findIndex((p) => p.alvo === alvo);
+    expect(i("equipe-ministerios-admin")).toBe(i("aba-equipe") + 1);
+    expect(i("equipe-incluir")).toBe(i("equipe-funcoes") + 1);
+    expect(i("equipe-convite")).toBe(i("equipe-incluir") + 1);
+    expect(i("cultos-novo")).toBe(i("cultos-calendario") + 1);
+    expect(i("novo-culto-form")).toBe(i("tipos-lista") + 1);
   });
 
   it("o voluntário não vê nada de líder", () => {
