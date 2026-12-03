@@ -1,0 +1,68 @@
+/* Tutorial guiado (Tutorial.tsx): véu, recorte do alvo e cartão. Acima de topo (30), abas (40) e menu do kit (95). */
+
+.bloqueio {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: auto;
+}
+
+/* Sem alvo, o véu cobre a tela inteira; com alvo, quem escurece é a sombra do recorte. */
+.escuro {
+  background: color-mix(in srgb, var(--bg) 20%, #0b0f18b3);
+}
+
+.recorte {
+  position: fixed;
+  z-index: 100;
+  border-radius: 12px;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--primary), 0 0 0 9999px color-mix(in srgb, var(--bg) 20%, #0b0f18b3);
+}
+
+/* Só no instante da troca de passo; na rolagem o recorte acompanha o alvo sem atraso. */
+.animado {
+  transition: top var(--t-1) var(--ease), left var(--t-1) var(--ease), width var(--t-1) var(--ease), height var(--t-1) var(--ease);
+}
+
+.cartao {
+  position: fixed;
+  z-index: 100;
+  width: min(360px, calc(100vw - 32px));
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+
+.progresso {
+  margin: 0 0 4px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.titulo {
+  margin: 0 0 6px;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+}
+
+.texto {
+  margin: 0;
+  font-size: var(--fs-base);
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.erro {
+  margin: 10px 0 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--bad);
+}
+
+.botoes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
