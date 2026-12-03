@@ -1,0 +1,1 @@
+ALTER TABLE "usuarios" ADD COLUMN "tutorial_concluido" jsonb DEFAULT '{}'::jsonb NOT NULL;

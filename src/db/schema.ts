@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -14,6 +15,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import type { PerfilTutorial } from "@/lib/tutorial/nucleo";
 
 export const papelGlobal = pgEnum("papel_global", ["admin", "lider", "voluntario"]);
 export const papelMembro = pgEnum("papel_membro", ["lider", "voluntario"]);
@@ -57,6 +59,8 @@ export const usuarios = pgTable(
     aparecerNoRanking: boolean("aparecer_no_ranking").notNull().default(true),
     agendaToken: text("agenda_token").unique(),
     agendaTokenExpiraEm: ts("agenda_token_expira_em"),
+    /** Perfil do tutorial → data ISO da conclusão. */
+    tutorialConcluido: jsonb("tutorial_concluido").$type<Partial<Record<PerfilTutorial, string>>>().notNull().default({}),
     criadoEm: ts("criado_em").notNull().defaultNow(),
   },
   (t) => [uniqueIndex("usuarios_email_unico").on(t.igrejaId, t.email)],
