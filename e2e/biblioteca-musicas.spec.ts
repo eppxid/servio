@@ -51,6 +51,7 @@ async function escolher(titulo: string) {
 }
 
 test("líder cadastra a música, escolhe no culto com outro tom e a biblioteca não muda", async ({ browser }) => {
+  test.setTimeout(240_000);
   contexto = await browser.newContext({ viewport: { width: 375, height: 812 } });
   lider = await contexto.newPage();
 
@@ -93,6 +94,35 @@ test("líder cadastra a música, escolhe no culto com outro tom e a biblioteca n
   await expect(lider.getByText("Vagas salvas")).toBeVisible();
   repertorio = `/escalas/${eventoId}/${ministerio.id}/repertorio`;
   biblioteca = `/lider/musicas?ministerio=${ministerio.id}`;
+
+  // 0. A aba "Músicas" leva à biblioteca a 375 px, com 5 abas sem corte nem rolagem horizontal.
+  await lider.goto("/lider/cultos");
+  const abas = lider.getByRole("navigation", { name: "Principal" });
+  for (const r of ["Cultos", "Músicas", "Escalar", "Equipe", "Painel"]) await expect(abas.getByRole("link", { name: r })).toBeVisible();
+  const medidas = await lider.evaluate(() => ({
+    barra: document.querySelector(".tabbar")!.scrollWidth <= window.innerWidth,
+    corpo: document.body.scrollWidth <= window.innerWidth,
+    links: [...document.querySelectorAll(".tabbar a")].every((a) => a.scrollWidth <= a.clientWidth),
+  }));
+  expect(medidas).toEqual({ barra: true, corpo: true, links: true });
+  await abas.getByRole("link", { name: "Músicas" }).click();
+  await expect(lider).toHaveURL(/\/lider\/musicas$/);
+  await expect(abas.getByRole("link", { name: "Músicas" })).toHaveAttribute("aria-current", "page");
+  await expect(lider.getByText(MINISTERIO, { exact: true }).first()).toBeVisible(); // a aba abriu o ministério do spec
+  const livre = lider.locator("section", { has: lider.getByRole("heading", { name: "Incluir na biblioteca" }) });
+  await livre.getByPlaceholder("Título").fill("Aba E2E");
+  await livre.getByPlaceholder("Artista").fill("Banda Aba"); // sai do título e fecha a lista de sugestões
+  await livre.getByRole("button", { name: "Incluir", exact: true }).click();
+  await expect(lider.getByText("Música incluída na biblioteca")).toBeVisible();
+  await expect(daBiblioteca("Aba E2E")).toBeVisible();
+  await lider.getByLabel("Buscar na biblioteca").fill("Aba");
+  await lider.getByRole("button", { name: "Buscar" }).click();
+  await expect(lider).toHaveURL(/busca=Aba/);
+  await expect(daBiblioteca("Aba E2E")).toBeVisible();
+  await expect(abas.getByRole("link", { name: "Músicas" })).toHaveAttribute("aria-current", "page");
+  lider.once("dialog", (d) => d.accept());
+  await daBiblioteca("Aba E2E").getByRole("button", { name: "Excluir", exact: true }).click();
+  await expect(daBiblioteca("Aba E2E")).toHaveCount(0);
 
   // 1. Cadastro na biblioteca, a partir do link na tela do repertório.
   await lider.goto(repertorio);

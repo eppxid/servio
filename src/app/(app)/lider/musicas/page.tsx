@@ -28,11 +28,7 @@ export default async function Musicas({
 
   return (
     <div className="tela">
-      <Cabecalho eyebrow={escolhido ? escolhido.nome : "Modo líder"} titulo="Biblioteca de músicas">
-        <Link href="/lider/cultos" className="tbtn">
-          ← Cultos
-        </Link>
-      </Cabecalho>
+      <Cabecalho eyebrow={escolhido ? escolhido.nome : "Modo líder"} titulo="Biblioteca de músicas" />
       {meus.length > 1 && (
         <nav aria-label="Ministério" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
           {meus.map((x) => (

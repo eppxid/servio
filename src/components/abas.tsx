@@ -16,6 +16,7 @@ export const ABAS: Record<Modo, { href: string; rotulo: string; icone: NomeIcone
   ],
   lider: [
     { href: "/lider/cultos", rotulo: "Cultos", icone: "agenda" },
+    { href: "/lider/musicas", rotulo: "Músicas", icone: "musica" },
     { href: "/lider/escalar", rotulo: "Escalar", icone: "escalar" },
     { href: "/lider/equipe", rotulo: "Equipe", icone: "equipe" },
     { href: "/painel", rotulo: "Painel", icone: "painel" },
