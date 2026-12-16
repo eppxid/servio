@@ -7,7 +7,7 @@ import { usuarioAtual } from "@/lib/auth";
 import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso, precisaDefinirAcesso } from "@/lib/ministerios/nucleo";
 import { idSeguro } from "@/lib/ministerios/sessao";
-import { relatorioDoMes } from "@/lib/relatorio/funcoes";
+import { escalaDoMes, type LinhaEscala } from "@/lib/relatorio/escala-do-mes";
 import { mesPorExtenso, mesValido } from "../mes";
 import { alturaDoCulto, MEDIDAS, montarImagem } from "./montagem";
 
@@ -17,6 +17,12 @@ export const dynamic = "force-dynamic";
 const AZUL = "#2563eb";
 const TEXTO = "#111827";
 const APAGADO = "#4b5563";
+/** Cor e palavra juntas: a cor sozinha não basta para quem não distingue verde de vermelho. */
+const SITUACAO: Record<LinhaEscala["situacao"], { palavra: string; cor: string }> = {
+  confirmado: { palavra: "confirmado", cor: "#15803d" },
+  aguardando: { palavra: "aguardando", cor: "#b45309" },
+  aberta: { palavra: "vaga aberta", cor: "#b91c1c" },
+};
 
 /** Uma linha só, cortada com reticências quando não cabe. */
 const linha = (altura: number, tamanho: number, cor: string = TEXTO): CSSProperties => ({
@@ -34,7 +40,7 @@ const linha = (altura: number, tamanho: number, cor: string = TEXTO): CSSPropert
 
 const recusar = (status: number, mensagem: string) => new Response(mensagem, { status });
 
-/** Escala publicada do mês do ministério em PNG, para o líder compartilhar no grupo. Só nomes, sem foto (LGPD). */
+/** Escala do mês do ministério em PNG (situação de cada pessoa, vagas abertas e cultos sem escala), para o líder compartilhar no grupo. Só nomes, sem foto (LGPD). */
 export async function GET(pedido: Request) {
   const usuario = await usuarioAtual();
   if (!usuario) return recusar(401, "Entre para continuar");
@@ -48,7 +54,7 @@ export async function GET(pedido: Request) {
   const banco = db() as unknown as AnyDb;
   let relatorio;
   try {
-    relatorio = await relatorioDoMes(banco, usuario, ministerioId, mes);
+    relatorio = await escalaDoMes(banco, usuario, ministerioId, mes);
   } catch (erro) {
     if (erro instanceof ErroAcesso) return recusar(403, "Acesso negado");
     throw erro;
@@ -73,12 +79,23 @@ export async function GET(pedido: Request) {
             <div style={{ ...linha(54, 36, AZUL), borderTop: "2px solid #e5e7eb" }}>
               {`${c.data.slice(8, 10)}/${c.data.slice(5, 7)} · ${c.titulo}`}
             </div>
-            {c.funcoes.map((f) => (
-              <div key={f.funcao} style={linha(MEDIDAS.funcao, 30)}>{`${f.funcao}: ${f.pessoas.join(", ")}`}</div>
-            ))}
+            {c.situacao !== "publicada" && (
+              <div style={linha(MEDIDAS.funcao, 30, APAGADO)}>{c.situacao === "montagem" ? "Escala em montagem" : "Sem escala"}</div>
+            )}
+            {c.linhas.map((l, n) => {
+              const { palavra, cor } = SITUACAO[l.situacao];
+              return (
+                <div key={`${l.funcaoId}-${l.usuarioId ?? "v"}-${n}`} style={{ display: "flex", height: MEDIDAS.funcao, flexShrink: 0 }}>
+                  <div style={{ ...linha(MEDIDAS.funcao, 30), display: "block", flex: 1, width: "auto", minWidth: 0 }}>
+                    {l.nome === null ? l.funcao : `${l.funcao}: ${l.nome}`}
+                  </div>
+                  <div style={{ ...linha(MEDIDAS.funcao, 30, cor), width: "auto", paddingLeft: 24, fontWeight: 700 }}>{palavra}</div>
+                </div>
+              );
+            })}
           </div>
         ))}
-        {cultos.length === 0 && <div style={linha(MEDIDAS.culto, 32, APAGADO)}>Nenhuma escala publicada neste mês.</div>}
+        {cultos.length === 0 && <div style={linha(MEDIDAS.culto, 32, APAGADO)}>Nenhum culto neste mês.</div>}
         {restantes > 0 && (
           <div style={linha(MEDIDAS.culto, 32, APAGADO)}>{`+${restantes} ${restantes === 1 ? "culto" : "cultos"} no app`}</div>
         )}

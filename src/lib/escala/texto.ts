@@ -1,6 +1,6 @@
 import { formatInTimeZone } from "date-fns-tz";
 import { FUSO } from "@/lib/recorrencia";
-import type { RelatorioDoMes } from "@/lib/relatorio/funcoes";
+import type { CultoDaEscala, LinhaEscala } from "@/lib/relatorio/escala-do-mes";
 
 /** Texto da escala para colar no WhatsApp. */
 export function textoEscala(
@@ -13,14 +13,21 @@ export function textoEscala(
   return [`*Escala ${ministerio}*`, `${evento.titulo} — ${quando}`, "", ...linhas].join("\n");
 }
 
-/** Escala do mês para colar no WhatsApp. Rascunho fica fora; sem culto publicado devolve "". */
-export function textoEscalaDoMes(ministerio: string, mesExtenso: string, cultos: RelatorioDoMes["cultos"]): string {
-  const publicados = cultos.filter((c) => c.publicada);
-  if (publicados.length === 0) return "";
-  const blocos = publicados.map((c) => {
+const ROTULO: Record<Exclude<LinhaEscala["situacao"], "aberta">, string> = { confirmado: "confirmado", aguardando: "aguardando" };
+
+function linhaDoTexto(l: LinhaEscala): string {
+  if (l.situacao === "aberta") return `• ${l.funcao}: vaga aberta`;
+  return `• ${l.funcao}: ${l.nome} (${ROTULO[l.situacao]})`;
+}
+
+/** Escala do mês para colar no WhatsApp: situação de cada pessoa, vagas abertas e cultos sem escala. Sem culto devolve "". */
+export function textoEscalaDoMes(ministerio: string, mesExtenso: string, cultos: CultoDaEscala[]): string {
+  if (cultos.length === 0) return "";
+  const blocos = cultos.map((c) => {
     const [, mes, dia] = c.data.split("-");
-    const linhas = c.funcoes.map((f) => `• ${f.funcao}: ${f.pessoas.join(", ")}`);
-    return [`*${dia}/${mes} · ${c.titulo}*`, ...linhas].join("\n");
+    const corpo =
+      c.situacao === "publicada" ? c.linhas.map(linhaDoTexto) : [c.situacao === "montagem" ? "• Escala em montagem" : "• Sem escala"];
+    return [`*${dia}/${mes} · ${c.titulo}*`, ...corpo].join("\n");
   });
   return [`*Escala ${ministerio} — ${mesExtenso}*`, ...blocos].join("\n\n");
 }
