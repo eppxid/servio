@@ -28,14 +28,18 @@ test("tutorial do admin: abre pelo Perfil, não pula, navega e grava a conclusã
   });
 
   const concluir = dialogo.getByRole("button", { name: "Concluir" });
+  let viuMusicas = false;
   for (let i = 0; i < 40 && (await concluir.count()) === 0; i++) {
     const seguir = dialogo.getByRole("button", { name: "Seguir" });
     await expect(seguir).toBeEnabled({ timeout: 15_000 });
+    if ((await dialogo.textContent())?.includes("Cadastre aqui as músicas do ministério")) viuMusicas = true;
     await seguir.click();
   }
   await expect(concluir).toBeEnabled({ timeout: 15_000 });
   expect(urls.some((u) => u.includes("/lider/equipe"))).toBe(true);
   expect(urls.some((u) => u.includes("/lider/escalar"))).toBe(true);
+  expect(urls.some((u) => u.includes("/lider/musicas"))).toBe(true);
+  expect(viuMusicas).toBe(true);
 
   await concluir.click();
   await expect(pagina.getByRole("dialog")).toHaveCount(0);

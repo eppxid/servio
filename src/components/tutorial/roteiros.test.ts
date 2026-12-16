@@ -23,10 +23,11 @@ for (const m of blocoAbas.matchAll(/href: "([^"]+)"/g)) alvosNoCodigo.add("aba-"
 
 const ROTAS_VALIDAS = new Set([
   "/inicio", "/agenda", "/folgas", "/perfil", "/lider/equipe", "/lider/cultos",
-  "/lider/tipos", "/eventos/novo", "/lider/escalar", "/painel",
+  "/lider/tipos", "/lider/musicas", "/eventos/novo", "/lider/escalar", "/painel",
 ]);
 const ABAS_EQUIPE = new Set(["pedidos", "membros", "funcoes", "ministerios"]);
 const ROTA_DO_ALVO: Record<string, string> = {
+  "aba-musicas": "/lider/musicas",
   "aba-inicio": "/inicio", "inicio-escala": "/inicio", "inicio-confirmar": "/inicio", "modo-lider": "/inicio", avatar: "/inicio",
   "aba-agenda": "/agenda", "agenda-calendario": "/agenda", "agenda-celular": "/agenda",
   "aba-folgas": "/folgas", "folgas-calendario": "/folgas", "folgas-semanais": "/folgas",
@@ -82,8 +83,8 @@ describe.each(todos)("roteiro %s", (_nome, roteiro) => {
 describe("tamanhos e relações", () => {
   it("tem os tamanhos esperados", () => {
     expect(voluntario).toHaveLength(12);
-    expect(lider).toHaveLength(23);
-    expect(admin).toHaveLength(27);
+    expect(lider).toHaveLength(24);
+    expect(admin).toHaveLength(28);
   });
 
   it("o admin contém os passos do líder na mesma ordem", () => {

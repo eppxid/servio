@@ -23,6 +23,7 @@ const LIDER_TIPOS_LISTA: Passo = p("/lider/tipos", "Lista de tipos", "Cada tipo 
 const ADMIN_MINISTERIOS: Passo = p("/lider/equipe?aba=ministerios", "Ministérios da igreja", "Toque em Criar ministério para criar um. Toque no nome de um ministério, escolha a pessoa e o papel Líder e toque em Definir papel.", "equipe-ministerios-admin");
 const ADMIN_INCLUIR: Passo = p("/lider/equipe?aba=membros", "Incluir pessoa", "Inclua aqui quem já tem cadastro no app. Ela entra no ministério sem usar o convite.", "equipe-incluir");
 const ADMIN_CULTO_NOVO: Passo = p("/lider/cultos", "Culto avulso", "Toque em Novo culto para criar um culto fora dos tipos cadastrados.", "cultos-novo");
+const LIDER_MUSICAS: Passo = p("/lider/musicas", "Músicas", "Cadastre aqui as músicas do ministério. Depois escolha as músicas de cada culto no Repertório.", "aba-musicas");
 const ADMIN_CULTO_FORM: Passo = p("/eventos/novo", "Dados do culto", "Defina o título, a data e as vagas. Com Repetir toda semana, o título vira o nome do tipo de culto.", "novo-culto-form");
 
 const ESCALA_E_PAINEL: Passo[] = [
@@ -53,6 +54,7 @@ const LIDER: Roteiro = [
   LIDER_CULTOS_CAL,
   LIDER_CULTOS_TIPOS,
   LIDER_TIPOS_LISTA,
+  LIDER_MUSICAS,
   ...ESCALA_E_PAINEL,
   FIM_LIDER,
 ];
@@ -74,6 +76,7 @@ const ADMIN: Roteiro = [
   LIDER_CULTOS_TIPOS,
   LIDER_TIPOS_LISTA,
   ADMIN_CULTO_FORM,
+  LIDER_MUSICAS,
   ...ESCALA_E_PAINEL,
   FIM_LIDER,
 ];
