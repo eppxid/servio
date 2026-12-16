@@ -1,37 +1,49 @@
 import { describe, expect, it } from "vitest";
-import type { RelatorioDoMes } from "@/lib/relatorio/funcoes";
+import type { CultoDaEscala, LinhaEscala } from "@/lib/relatorio/escala-do-mes";
 import { textoEscalaDoMes } from "./texto";
 
-function culto(data: string, publicada: boolean, funcoes: RelatorioDoMes["cultos"][number]["funcoes"]): RelatorioDoMes["cultos"][number] {
-  return { eventoId: 1, titulo: "Culto de domingo", data, inicio: new Date(`${data}T22:00:00Z`), publicada, funcoes };
+function culto(data: string, situacao: CultoDaEscala["situacao"], linhas: LinhaEscala[] = []): CultoDaEscala {
+  return { eventoId: 1, titulo: "Culto de domingo", data, situacao, linhas };
 }
 
+const pessoa = (funcaoId: number, funcao: string, nome: string, situacao: "confirmado" | "aguardando"): LinhaEscala => ({
+  funcaoId,
+  funcao,
+  usuarioId: funcaoId,
+  nome,
+  situacao,
+});
+
 describe("textoEscalaDoMes", () => {
-  it("monta só os cultos publicados, com várias pessoas separadas por vírgula", () => {
+  it("mostra a situação de cada pessoa, a vaga aberta, a escala em montagem e o culto sem escala", () => {
     const texto = textoEscalaDoMes("Louvor", "dezembro de 2026", [
-      culto("2026-12-06", true, [
-        { funcao: "Bateria", pessoas: ["Ana"] },
-        { funcao: "Vocal", pessoas: ["Beto", "Carla"] },
+      culto("2026-12-06", "publicada", [
+        pessoa(1, "Bateria", "Ana", "confirmado"),
+        pessoa(2, "Vocal", "Beto", "aguardando"),
+        { funcaoId: 2, funcao: "Vocal", usuarioId: null, nome: null, situacao: "aberta" },
       ]),
-      culto("2026-12-10", false, [{ funcao: "Baixo", pessoas: ["Rascunho"] }]),
-      culto("2026-12-13", true, [{ funcao: "Violão", pessoas: ["Davi"] }]),
+      culto("2026-12-10", "montagem"),
+      culto("2026-12-13", "sem_escala"),
     ]);
     expect(texto).toBe(
       [
         "*Escala Louvor — dezembro de 2026*",
         "",
         "*06/12 · Culto de domingo*",
-        "• Bateria: Ana",
-        "• Vocal: Beto, Carla",
+        "• Bateria: Ana (confirmado)",
+        "• Vocal: Beto (aguardando)",
+        "• Vocal: vaga aberta",
+        "",
+        "*10/12 · Culto de domingo*",
+        "• Escala em montagem",
         "",
         "*13/12 · Culto de domingo*",
-        "• Violão: Davi",
+        "• Sem escala",
       ].join("\n"),
     );
   });
 
-  it("devolve vazio sem culto publicado", () => {
+  it("devolve vazio sem culto", () => {
     expect(textoEscalaDoMes("Louvor", "dezembro de 2026", [])).toBe("");
-    expect(textoEscalaDoMes("Louvor", "dezembro de 2026", [culto("2026-12-06", false, [])])).toBe("");
   });
 });

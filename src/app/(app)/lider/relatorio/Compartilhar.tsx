@@ -8,7 +8,9 @@ interface Props {
   mes: string;
   ministerioId: number;
   ministerioNome: string;
-  temPublicada: boolean;
+  temCultos: boolean;
+  /** Nome do ministério no grupo, quando há mais de um Compartilhar na página. */
+  rotulo?: string;
 }
 
 const linha = { display: "flex", flexWrap: "wrap", gap: 8 } as const;
@@ -23,11 +25,11 @@ function baixar(arquivo: File) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function Compartilhar({ texto, hrefWhatsApp, mes, ministerioId, ministerioNome, temPublicada }: Props) {
+export function Compartilhar({ texto, hrefWhatsApp, mes, ministerioId, ministerioNome, temCultos, rotulo }: Props) {
   const [gerando, setGerando] = useState(false);
   const [aviso, setAviso] = useState("");
 
-  if (!temPublicada) return <p className="muted">Publique a escala do mês para compartilhar.</p>;
+  if (!temCultos) return null;
 
   async function compartilharImagem() {
     setGerando(true);
@@ -62,7 +64,7 @@ export function Compartilhar({ texto, hrefWhatsApp, mes, ministerioId, ministeri
   }
 
   return (
-    <div role="group" aria-label="Compartilhar escala">
+    <div role="group" aria-label={`Compartilhar escala${rotulo ? ` ${rotulo}` : ""}`}>
       <div style={linha}>
         <button type="button" className="tbtn tbtn--p" disabled={gerando} onClick={compartilharImagem}>
           {gerando ? "Gerando…" : "Compartilhar imagem"}

@@ -8,6 +8,7 @@ import { ministeriosDaEscala, querTodos } from "@/lib/escala/nucleo";
 import { linkWhatsApp, textoEscalaDoMes } from "@/lib/escala/texto";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
+import { escalaDoMes } from "@/lib/relatorio/escala-do-mes";
 import { relatorioDoMes } from "@/lib/relatorio/funcoes";
 import { Compartilhar } from "./Compartilhar";
 import { mesPorExtenso, mesValido } from "./mes";
@@ -36,7 +37,8 @@ export default async function Relatorio({ searchParams }: { searchParams: Promis
   }
   const ministerioId = ministerio.id;
   const r = await relatorioDoMes(banco, ator, ministerioId, mes);
-  const texto = textoEscalaDoMes(ministerio.nome, mesPorExtenso(mes), r.cultos);
+  const escala = await escalaDoMes(banco, ator, ministerioId, mes);
+  const texto = textoEscalaDoMes(ministerio.nome, mesPorExtenso(mes), escala.cultos);
   const link = (mesAlvo: string, ministerioAlvo: number) =>
     `/lider/relatorio?mes=${mesAlvo}&ministerio=${ministerioAlvo}${todos ? "&todos=1" : ""}`;
 
@@ -50,7 +52,7 @@ export default async function Relatorio({ searchParams }: { searchParams: Promis
         mes={mes}
         ministerioId={ministerioId}
         ministerioNome={ministerio.nome}
-        temPublicada={r.cultos.some((c) => c.publicada)}
+        temCultos={escala.cultos.length > 0}
       />
       {ministerios.length > 1 && (
         <nav aria-label="Ministério" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
