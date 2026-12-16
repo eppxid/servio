@@ -81,3 +81,13 @@
 .sim { background: #fff; color: #1d4fc4; box-shadow: 0 10px 20px -12px #000a; }
 .unico { grid-template-columns: 1fr; }
 .ok { font-weight: 700; }
+
+.linkPassagens {
+  display: block;
+  padding: 10px 4px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--primary);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+}

@@ -8,12 +8,13 @@ import { eventos } from "@/db/schema";
 import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
-import { formatarReferencia, VERSOES } from "@/lib/passagens/biblia";
-import { CATEGORIAS, listarPassagens, MAX_OBSERVACAO, textoPassagens } from "@/lib/passagens/nucleo";
+import { formatarReferencia } from "@/lib/passagens/biblia";
+import { listarPassagens, textoPassagens } from "@/lib/passagens/nucleo";
 import { FUSO } from "@/lib/recorrencia";
 import { linkWhatsAppTexto } from "@/lib/repertorio/nucleo";
-import { excluirAcao, incluirAcao, moverAcao } from "./acoes";
+import { editarAcao, excluirAcao, incluirAcao, moverAcao } from "./acoes";
 import { Copiar } from "./Copiar";
+import { FormPassagem } from "./FormPassagem";
 
 export const dynamic = "force-dynamic";
 
@@ -82,34 +83,53 @@ export default async function Passagens({
                     </div>
                     <Copiar texto={referencia} />
                   </div>
-                  {(r.lider || p.criadoPor === ator.id) && (
-                    <div className="grid grid-cols-3 gap-2 border-t border-line pt-2">
-                      <form action={moverAcao}>
-                        {ocultos(p.id)}
-                        <input type="hidden" name="direcao" value="subir" />
-                        <button className="btn btn--block" disabled={n === 0} aria-label={`Subir ${referencia}`}>
-                          ↑
-                        </button>
-                      </form>
-                      <form action={moverAcao}>
-                        {ocultos(p.id)}
-                        <input type="hidden" name="direcao" value="descer" />
-                        <button
-                          className="btn btn--block"
-                          disabled={n === g.passagens.length - 1}
-                          aria-label={`Descer ${referencia}`}
-                        >
-                          ↓
-                        </button>
-                      </form>
+                  <div className="grid grid-cols-3 gap-2 border-t border-line pt-2">
+                    <form action={moverAcao}>
+                      {ocultos(p.id)}
+                      <input type="hidden" name="direcao" value="subir" />
+                      <button className="btn btn--block" disabled={n === 0} aria-label={`Subir ${referencia}`}>
+                        ↑
+                      </button>
+                    </form>
+                    <form action={moverAcao}>
+                      {ocultos(p.id)}
+                      <input type="hidden" name="direcao" value="descer" />
+                      <button
+                        className="btn btn--block"
+                        disabled={n === g.passagens.length - 1}
+                        aria-label={`Descer ${referencia}`}
+                      >
+                        ↓
+                      </button>
+                    </form>
+                    {(r.lider || p.criadoPor === ator.id) && (
                       <form action={excluirAcao}>
                         {ocultos(p.id)}
                         <button className="btn btn--danger btn--block" aria-label={`Excluir ${referencia}`}>
                           Excluir
                         </button>
                       </form>
+                    )}
+                  </div>
+                  <details className="border-t border-line pt-2">
+                    <summary className="cursor-pointer text-sm font-semibold" aria-label={`Editar ${referencia}`}>
+                      Editar
+                    </summary>
+                    <div className="pt-2">
+                      <FormPassagem
+                        acao={editarAcao}
+                        eventoId={eventoId}
+                        rotulo="Salvar"
+                        valores={{
+                          id: p.id,
+                          categoria: p.categoria,
+                          referencia: formatarReferencia({ ...p, versao: null }),
+                          versao: p.versao,
+                          observacao: p.observacao,
+                        }}
+                      />
                     </div>
-                  )}
+                  </details>
                 </li>
               );
             })}
@@ -117,43 +137,9 @@ export default async function Passagens({
         </section>
       ))}
 
-      <section className="card space-y-3">
+      <section aria-label="Incluir passagem" className="card space-y-3">
         <h2 className="card__title">Incluir passagem</h2>
-        <form action={incluirAcao} className="space-y-2">
-          <input type="hidden" name="evento" value={eventoId} />
-          <label className="rotulo">
-            <span className="text-ink font-semibold">Categoria</span>
-            <select name="categoria" className="campo">
-              {CATEGORIAS.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nome}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="grid grid-cols-3 gap-2">
-            <label className="rotulo col-span-2">
-              <span className="text-ink font-semibold">Referência</span>
-              <input name="referencia" placeholder="Lucas 21:1-3" required maxLength={100} autoComplete="off" className="campo" />
-            </label>
-            <label className="rotulo">
-              <span className="text-ink font-semibold">Versão</span>
-              <select name="versao" defaultValue="" className="campo">
-                <option value="">—</option>
-                {VERSOES.map((v) => (
-                  <option key={v} value={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <label className="rotulo">
-            <span className="text-ink font-semibold">Observação</span>
-            <input name="observacao" maxLength={MAX_OBSERVACAO} autoComplete="off" className="campo" />
-          </label>
-          <button className="btn btn--primary btn--block">Incluir</button>
-        </form>
+        <FormPassagem acao={incluirAcao} eventoId={eventoId} rotulo="Incluir" />
       </section>
 
       {r.grupos.length > 0 && (

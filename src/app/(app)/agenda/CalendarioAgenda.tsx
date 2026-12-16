@@ -196,9 +196,9 @@ export function CalendarioAgenda({
                 Chat da equipe
               </Link>
             )}
-            {e.status !== "recusado" && e.passagens > 0 && (
+            {e.status !== "recusado" && (
               <Link href={`/culto/${e.eventoId}/passagens`} className="link block text-sm">
-                Passagens ({e.passagens})
+                {e.passagens > 0 ? `Passagens (${e.passagens})` : "Incluir passagens"}
               </Link>
             )}
             {e.repertorio ? (
