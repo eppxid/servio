@@ -3,6 +3,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import { ptBR } from "date-fns/locale";
 import { Avatar } from "@/components/Avatar";
 import { Cabecalho } from "@/components/Cabecalho";
+import { MensagemAvisos } from "@/components/MensagemAvisos";
 import { IconeApp } from "@/components/app/icones";
 import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
@@ -62,6 +63,7 @@ export default async function Inicio({
   return (
     <div className="tela">
       <Cabecalho eyebrow={hoje} titulo={`Olá, ${usuario.nome.split(" ")[0]}`} />
+      <MensagemAvisos />
       {erro && (
         <p role="alert" className="alerta alerta--bad">
           {erro}

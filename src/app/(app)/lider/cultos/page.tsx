@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
 import { Cabecalho } from "@/components/Cabecalho";
+import { MensagemAvisos } from "@/components/MensagemAvisos";
 import { AcaoPrincipal } from "@/components/app/AcaoPrincipal";
 import { hojeIso } from "@/components/app/calendario-grade";
 import { db } from "@/db";
@@ -49,6 +50,7 @@ export default async function Cultos({ searchParams }: { searchParams: Promise<{
           Tipos de culto
         </Link>
       </Cabecalho>
+      <MensagemAvisos />
       <CalendarioCultos mes={mes} cultos={cultos} todos={todos}>
         {admin && (
           <AcaoPrincipal href="/eventos/novo" icone="adicionar" tour="cultos-novo">

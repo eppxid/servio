@@ -24,6 +24,7 @@ const P = {
   pontos: <path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" />,
   tema: <path d="M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 3.5v17" />,
   seta: <path d="M5 12h14M13 6l6 6-6 6" />,
+  sino: <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0" />,
 } as const;
 
 export type NomeIcone = keyof typeof P;
