@@ -28,6 +28,15 @@ async function novoCulto(pagina: Page, titulo: string, data: string, hora: strin
   await expect(pagina).toHaveURL(/\/lider\/cultos/);
 }
 
+/** Abre o dia do culto no calendário (a lista "Próximos" mostra só 5) e devolve o id do culto. */
+async function idDoCulto(admin: Page, titulo: RegExp, dias: number) {
+  const data = dataEmDias(dias);
+  await admin.goto(`/lider/cultos?mes=${data.slice(0, 7)}&todos=1`);
+  await admin.getByRole("button", { name: new RegExp(`\\b${Number(data.slice(8))} de `) }).click();
+  const href = await admin.getByRole("link", { name: titulo }).getAttribute("href");
+  return href!.split("?")[0].split("/").pop()!;
+}
+
 test("assistente não salva o tipo de culto com todas as vagas em 0", async ({ browser }) => {
   const admin = await entrar(browser, "admin@e2e.local");
   await admin.goto("/lider/configurar?passo=2");
@@ -48,9 +57,7 @@ test("culto avulso: copiar de tipo sem vagas avisa com link; 'Definir aqui' cria
   await novoCulto(admin, "Avulso vagas E2E", dataEmDias(45), "16:00", false);
 
   const lider = await entrar(browser, "lider@e2e.local");
-  await admin.goto(`/lider/cultos?mes=${dataEmDias(45).slice(0, 7)}`);
-  const href = await admin.getByRole("link", { name: /Avulso vagas E2E/ }).getAttribute("href");
-  await lider.goto(`/lider/cultos/${href!.split("/").pop()}`);
+  await lider.goto(`/lider/cultos/${await idDoCulto(admin, /Avulso vagas E2E/, 45)}`);
   await expect(lider.getByText(/não tem vagas para Louvor E2E/).first()).toBeVisible();
 
   // Copiar de um tipo sem vagas: mensagem e link, sem criar nada.
@@ -63,9 +70,51 @@ test("culto avulso: copiar de tipo sem vagas avisa com link; 'Definir aqui' cria
   await expect(lider.getByRole("link", { name: "Definir vagas do tipo" })).toBeVisible();
 
   // Definir aqui: 2 vagas de Vocal só neste culto.
+  const ajustar = lider.getByText("Ajustar as vagas deste culto");
+  await expect(ajustar).toBeHidden();
   await lider.getByRole("button", { name: "Mais uma vaga de Vocal" }).click();
   await lider.getByRole("button", { name: "Mais uma vaga de Vocal" }).click();
   await lider.getByRole("button", { name: "Salvar vagas de Louvor E2E" }).click();
   await expect(lider.getByText("0/2", { exact: true }).first()).toBeVisible();
   await expect(lider.getByText("Rascunho", { exact: true })).toBeVisible();
+  // A mensagem sobrevive à troca de tela (1º salvamento) e à passagem de volta a "sem vagas".
+  const salvas = lider.getByText("Vagas salvas");
+  await expect(salvas).toBeVisible();
+  await lider.waitForTimeout(1500);
+  await expect(salvas).toBeVisible();
+  await lider.getByRole("button", { name: "Menos uma vaga de Vocal" }).click();
+  await lider.getByRole("button", { name: "Menos uma vaga de Vocal" }).click();
+  await lider.getByRole("button", { name: "Salvar vagas de Louvor E2E" }).click();
+  await expect(salvas).toBeVisible();
+  await lider.getByRole("button", { name: "Mais uma vaga de Vocal" }).click();
+  await lider.getByRole("button", { name: "Mais uma vaga de Vocal" }).click();
+  await lider.getByRole("button", { name: "Salvar vagas de Louvor E2E" }).click();
+  await expect(salvas).toBeVisible();
+
+  // Ao recarregar, o bloco com vagas começa fechado.
+  await lider.reload();
+  await expect(ajustar).toBeVisible();
+  await expect(lider.locator("details", { has: ajustar })).not.toHaveAttribute("open");
+
+  // Dá 1 vaga de Vocal ao tipo de 17:00 para haver um tipo com vagas a copiar.
+  await lider.goto("/lider/tipos");
+  await lider.getByRole("link", { name: /^Tipo sem vagas E2E .*17:00/ }).click();
+  await lider.getByRole("button", { name: "Mais uma vaga de Vocal" }).click();
+  await lider.getByRole("button", { name: "Salvar vagas de Louvor E2E" }).click();
+  await expect(lider.getByText("Vagas salvas")).toBeVisible();
+
+  // Copiar vagas de um tipo com vagas: o editor mostra as quantidades copiadas (não zero) e começa fechado.
+  await novoCulto(admin, "Avulso copia E2E", dataEmDias(46), "16:00", false);
+  await lider.goto(`/lider/cultos/${await idDoCulto(admin, /Avulso copia E2E/, 46)}`);
+  const tipo2 = lider.locator("select[name=tipo]");
+  const comVagas = tipo2.locator("option", { hasText: /[1-9]\d* vagas?/ }).first();
+  await expect(comVagas).toBeAttached();
+  await tipo2.selectOption(await comVagas.getAttribute("value") ?? "");
+  await lider.getByRole("button", { name: "Copiar vagas deste tipo" }).click();
+  await expect(ajustar).toBeVisible();
+  const bloco = lider.locator("details", { has: ajustar });
+  await expect(bloco).not.toHaveAttribute("open");
+  await ajustar.click();
+  const totais = await bloco.locator("output").allTextContents();
+  expect(totais.some((t) => Number(t) > 0)).toBe(true);
 });
