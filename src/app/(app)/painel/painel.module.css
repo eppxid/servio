@@ -1,0 +1,30 @@
+.lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  color: inherit;
+  text-decoration: none;
+}
+.item:hover { background: var(--well); }
+.corpo { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.quando { font-size: var(--fs-sm); color: var(--muted); }
+.titulo { font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
+.falta { font-size: var(--fs-sm); font-weight: 600; color: var(--warn); }
+.etiquetas { display: flex; flex-wrap: wrap; gap: 6px; }
+.etiqueta {
+  min-width: 0;
+  max-width: 100%;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--well);
+  font-size: var(--fs-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.acao { flex-shrink: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--primary); }

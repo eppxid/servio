@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { formatInTimeZone } from "date-fns-tz";
 import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
@@ -5,9 +6,15 @@ import { carregarPainel } from "@/lib/indicadores/consulta";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { FUSO } from "@/lib/recorrencia";
+import { agruparVagasPorCulto, linkCulto } from "@/lib/indicadores/calculo";
 import { Cabecalho } from "@/components/Cabecalho";
+import estilo from "./painel.module.css";
 
 export const dynamic = "force-dynamic";
+
+const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const quando = (d: Date) =>
+  `${DIAS[Number(formatInTimeZone(d, FUSO, "i")) % 7]}, ${formatInTimeZone(d, FUSO, "dd/MM · HH:mm")}`;
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
@@ -50,6 +57,12 @@ export default async function Painel({
     { rotulo: "Voluntários aprovados", valor: i.voluntariosAprovados },
     { rotulo: "Sem escala há mais de 60 dias", valor: i.voluntariosSemEscala },
   ];
+  const agrupadas = agruparVagasPorCulto(painel.vagas, new Date());
+  const grupos = [
+    { titulo: "Próximos 7 dias", itens: agrupadas.proximos7 },
+    { titulo: "Depois", itens: agrupadas.depois },
+  ];
+  const totalCultos = agrupadas.proximos7.length + agrupadas.depois.length;
   const maiorMes = Math.max(1, ...painel.presencaMensal.map((p) => p.confirmados));
 
   return (
@@ -158,7 +171,7 @@ export default async function Painel({
 
       <section className="card space-y-3">
         <div className="card__head !mb-0">
-          <h2 className="card__title">Vagas abertas (próximos 30 dias)</h2>
+          <h2 className="card__title">Vagas abertas · próximos 30 dias</h2>
           <a href={csv("vagas")} className="btn btn--sm">
             Baixar CSV
           </a>
@@ -166,16 +179,43 @@ export default async function Painel({
         {painel.vagas.length === 0 ? (
           <p className="text-sm text-muted">Nenhuma vaga aberta.</p>
         ) : (
-          <ul className="text-sm">
-            {painel.vagas.map((v, n) => (
-              <li key={n} className="flex justify-between gap-3 border-t border-line py-2">
-                <span>
-                  {v.ministerio} · {v.funcao}
-                </span>
-                <span className="text-muted whitespace-nowrap">{formatInTimeZone(v.quando, FUSO, "dd/MM HH:mm")}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <p className="text-sm text-muted">
+              {painel.vagas.length} {painel.vagas.length === 1 ? "vaga" : "vagas"} em {totalCultos}{" "}
+              {totalCultos === 1 ? "culto" : "cultos"}
+            </p>
+            {grupos.map((g) =>
+              g.itens.length === 0 ? null : (
+                <section key={g.titulo} aria-label={g.titulo} className="space-y-2">
+                  <h3 className="text-sm font-semibold">{g.titulo}</h3>
+                  <ul className={estilo.lista}>
+                    {g.itens.map((c) => (
+                      <li key={c.eventoId}>
+                        <Link href={linkCulto(c.eventoId, ator.papelGlobal)} className={estilo.item}>
+                          <span className={estilo.corpo}>
+                            <span className={estilo.quando}>{quando(c.quando)}</span>
+                            <b className={estilo.titulo}>{c.titulo}</b>
+                            <span className={estilo.falta}>{c.faltam === 1 ? "falta 1" : `faltam ${c.faltam}`}</span>
+                            <span className={estilo.etiquetas}>
+                              {c.etiquetas.map((e) => (
+                                <span key={e.funcaoId} className={estilo.etiqueta}>
+                                  {agrupadas.multiMinisterio ? `${e.ministerio} · ${e.funcao}` : e.funcao}
+                                  {e.qtd > 1 ? ` ×${e.qtd}` : ""}
+                                </span>
+                              ))}
+                            </span>
+                          </span>
+                          <span className={estilo.acao} aria-hidden="true">
+                            Escalar ›
+                          </span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ),
+            )}
+          </>
         )}
       </section>
     </div>
