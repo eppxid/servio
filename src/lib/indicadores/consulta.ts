@@ -55,8 +55,12 @@ export async function carregarPainel(db: AnyDb, ator: Ator, filtro: FiltroPainel
 
   const colunasItem = {
     escalaStatus: t.escalas.status,
+    eventoId: t.eventos.id,
     eventoInicio: t.eventos.inicio,
+    titulo: t.eventos.titulo,
+    funcaoId: t.escalaItens.funcaoId,
     funcaoNome: t.funcoes.nome,
+    ministerioId: t.escalas.ministerioId,
     ministerioNome: t.ministerios.nome,
     usuarioId: t.escalaItens.usuarioId,
     usuarioNome: t.usuarios.nome,

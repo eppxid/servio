@@ -10,8 +10,11 @@ import {
   escalasPorVoluntario,
   presencaPorMes,
   taxaPresenca,
+  agruparVagasPorCulto,
+  linkCulto,
   vagasAbertas,
   type ItemLinha,
+  type LinhaVaga,
 } from "./calculo";
 import { carregarPainel } from "./consulta";
 import { gerarCsv } from "./csv";
@@ -21,8 +24,12 @@ const AGORA = new Date("2026-11-04T15:00:00Z");
 function item(p: Partial<ItemLinha>): ItemLinha {
   return {
     escalaStatus: "publicada",
+    eventoId: 1,
     eventoInicio: new Date("2026-10-04T13:00:00Z"),
+    titulo: "Culto",
+    funcaoId: 1,
     funcaoNome: "Vocal",
+    ministerioId: 1,
     ministerioNome: "Louvor",
     usuarioId: 1,
     usuarioNome: "Ana",
@@ -173,5 +180,96 @@ describe("acesso ao painel", () => {
 
   it("voluntário recebe acesso negado", async () => {
     await expect(carregarPainel(db, voluntario, {}, AGORA)).rejects.toBeInstanceOf(ErroAcesso);
+  });
+});
+
+describe("agrupamento de vagas por culto", () => {
+  // AGORA = 04/11 12:00 em São Paulo.
+  const vaga = (p: Partial<LinhaVaga>): LinhaVaga => ({
+    eventoId: 1,
+    titulo: "Culto",
+    quando: new Date("2026-11-06T22:00:00Z"),
+    ministerioId: 1,
+    ministerio: "Louvor",
+    funcaoId: 1,
+    funcao: "Vocal",
+    ...p,
+  });
+
+  it("lista vazia", () => {
+    expect(agruparVagasPorCulto([], AGORA)).toEqual({ proximos7: [], depois: [], multiMinisterio: false });
+  });
+
+  it("2 vagas no mesmo culto viram 1 item; função repetida conta 2", () => {
+    const r = agruparVagasPorCulto(
+      [vaga({ funcaoId: 2, funcao: "Som" }), vaga({}), vaga({ funcaoId: 2, funcao: "Som" })],
+      AGORA,
+    );
+    expect(r.proximos7).toHaveLength(1);
+    expect(r.proximos7[0].faltam).toBe(3);
+    expect(r.proximos7[0].etiquetas.map((e) => [e.funcao, e.qtd])).toEqual([
+      ["Som", 2],
+      ["Vocal", 1],
+    ]);
+    expect(r.multiMinisterio).toBe(false);
+  });
+
+  it("vaga recusada e vaga sem pessoa do mesmo culto viram 1 item com faltam 2", () => {
+    const futuro = new Date("2026-11-06T22:00:00Z");
+    const vagas = vagasAbertas(
+      [
+        item({ eventoId: 9, eventoInicio: futuro, usuarioId: 5, status: "recusado" }),
+        item({ eventoId: 9, eventoInicio: futuro, usuarioId: null, usuarioNome: null }),
+      ],
+      AGORA,
+    );
+    const r = agruparVagasPorCulto(vagas, AGORA);
+    expect(r.proximos7).toHaveLength(1);
+    expect(r.proximos7[0].faltam).toBe(2);
+  });
+
+  it("funções homônimas com ids diferentes viram 2 etiquetas, ordenadas por id", () => {
+    const r = agruparVagasPorCulto([vaga({ funcaoId: 9 }), vaga({ funcaoId: 4 })], AGORA);
+    expect(r.proximos7[0].etiquetas.map((e) => e.funcaoId)).toEqual([4, 9]);
+  });
+
+  it("cultos no mesmo horário ficam separados e ordenados por id; entrada embaralhada", () => {
+    const r = agruparVagasPorCulto(
+      [
+        vaga({ eventoId: 7, titulo: "B" }),
+        vaga({ eventoId: 3, titulo: "A" }),
+        vaga({ eventoId: 5, quando: new Date("2026-11-05T22:00:00Z"), titulo: "C" }),
+      ],
+      AGORA,
+    );
+    expect(r.proximos7.map((c) => c.eventoId)).toEqual([5, 3, 7]);
+  });
+
+  it("2 ministérios distintos ligam multiMinisterio (somando os 2 grupos)", () => {
+    const r = agruparVagasPorCulto(
+      [vaga({}), vaga({ eventoId: 2, ministerioId: 2, ministerio: "Mídia", quando: new Date("2026-11-25T22:00:00Z") })],
+      AGORA,
+    );
+    expect(r.multiMinisterio).toBe(true);
+    expect(r.proximos7).toHaveLength(1);
+    expect(r.depois).toHaveLength(1);
+  });
+
+  it("limite de 7 dias é o dia civil em São Paulo", () => {
+    // hoje = 04/11; hoje+6 = 10/11. 11/11 02:59Z = 10/11 23:59 SP (dentro); 11/11 03:00Z = 11/11 00:00 SP (fora).
+    const r = agruparVagasPorCulto(
+      [
+        vaga({ eventoId: 1, quando: new Date("2026-11-11T02:59:00Z") }),
+        vaga({ eventoId: 2, quando: new Date("2026-11-11T03:00:00Z") }),
+      ],
+      AGORA,
+    );
+    expect(r.proximos7.map((c) => c.eventoId)).toEqual([1]);
+    expect(r.depois.map((c) => c.eventoId)).toEqual([2]);
+  });
+
+  it("link: admin com ?todos=1; líder sem", () => {
+    expect(linkCulto(12, "admin")).toBe("/lider/cultos/12?todos=1");
+    expect(linkCulto(12, "lider")).toBe("/lider/cultos/12");
   });
 });

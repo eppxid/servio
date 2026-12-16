@@ -6,8 +6,12 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 
 export interface ItemLinha {
   escalaStatus: "rascunho" | "publicada";
+  eventoId: number;
   eventoInicio: Date;
+  titulo: string;
+  funcaoId: number;
   funcaoNome: string;
+  ministerioId: number;
   ministerioNome: string;
   usuarioId: number | null;
   usuarioNome: string | null;
@@ -50,9 +54,28 @@ export interface LinhaVoluntario {
 }
 
 export interface LinhaVaga {
+  eventoId: number;
+  titulo: string;
   quando: Date;
+  ministerioId: number;
   ministerio: string;
+  funcaoId: number;
   funcao: string;
+}
+
+export interface EtiquetaVaga {
+  funcaoId: number;
+  funcao: string;
+  ministerio: string;
+  qtd: number;
+}
+
+export interface ItemCulto {
+  eventoId: number;
+  titulo: string;
+  quando: Date;
+  faltam: number;
+  etiquetas: EtiquetaVaga[];
 }
 
 export interface PontoPresenca {
@@ -139,7 +162,15 @@ export function vagasAbertas(itens: ItemLinha[], agora: Date, dias = 30): LinhaV
         i.eventoInicio.getTime() <= fim,
     )
     .sort((a, b) => a.eventoInicio.getTime() - b.eventoInicio.getTime())
-    .map((i) => ({ quando: i.eventoInicio, ministerio: i.ministerioNome, funcao: i.funcaoNome }));
+    .map((i) => ({
+      eventoId: i.eventoId,
+      titulo: i.titulo,
+      quando: i.eventoInicio,
+      ministerioId: i.ministerioId,
+      ministerio: i.ministerioNome,
+      funcaoId: i.funcaoId,
+      funcao: i.funcaoNome,
+    }));
 }
 
 /** Presença por mês (fuso de São Paulo): confirmados de eventos passados e quantos fizeram check-in. */
@@ -153,4 +184,56 @@ export function presencaPorMes(itens: ItemLinha[], agora: Date): PontoPresenca[]
     mapa.set(mes, p);
   }
   return [...mapa.values()].sort((a, b) => a.mes.localeCompare(b.mes));
+}
+
+const cmp = (a: string, b: string) => a.localeCompare(b, "pt-BR");
+
+/** Agrupa as vagas por culto; separa "próximos 7 dias" (dia civil em FUSO, hoje até hoje+6) de "depois". */
+export function agruparVagasPorCulto(
+  vagas: LinhaVaga[],
+  agora: Date,
+): { proximos7: ItemCulto[]; depois: ItemCulto[]; multiMinisterio: boolean } {
+  const hoje = formatInTimeZone(agora, FUSO, "yyyy-MM-dd");
+  const limite = new Date(new Date(`${hoje}T12:00:00Z`).getTime() + 6 * DIA_MS).toISOString().slice(0, 10);
+
+  const cultos = new Map<number, ItemCulto & { porFuncao: Map<number, EtiquetaVaga> }>();
+  for (const v of vagas) {
+    const c = cultos.get(v.eventoId) ?? {
+      eventoId: v.eventoId,
+      titulo: v.titulo,
+      quando: v.quando,
+      faltam: 0,
+      etiquetas: [],
+      porFuncao: new Map(),
+    };
+    c.faltam++;
+    const e = c.porFuncao.get(v.funcaoId) ?? {
+      funcaoId: v.funcaoId,
+      funcao: v.funcao,
+      ministerio: v.ministerio,
+      qtd: 0,
+    };
+    e.qtd++;
+    c.porFuncao.set(v.funcaoId, e);
+    cultos.set(v.eventoId, c);
+  }
+
+  const itens = [...cultos.values()]
+    .map(({ porFuncao, ...c }) => ({
+      ...c,
+      etiquetas: [...porFuncao.values()].sort((a, b) => cmp(a.ministerio, b.ministerio) || cmp(a.funcao, b.funcao) || a.funcaoId - b.funcaoId),
+    }))
+    .sort((a, b) => a.quando.getTime() - b.quando.getTime() || a.eventoId - b.eventoId);
+
+  const proximos7: ItemCulto[] = [];
+  const depois: ItemCulto[] = [];
+  for (const c of itens) {
+    (formatInTimeZone(c.quando, FUSO, "yyyy-MM-dd") <= limite ? proximos7 : depois).push(c);
+  }
+  return { proximos7, depois, multiMinisterio: new Set(vagas.map((v) => v.ministerioId)).size >= 2 };
+}
+
+/** Link da vaga para a tela do culto; admin vê todos os ministérios. */
+export function linkCulto(eventoId: number, papelGlobal: string): string {
+  return `/lider/cultos/${eventoId}${papelGlobal === "admin" ? "?todos=1" : ""}`;
 }
