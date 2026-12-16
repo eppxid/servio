@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { createHash } from "node:crypto";
 import postgres from "postgres";
 
 const SENHA = "senha-e2e-12345";
@@ -15,6 +16,21 @@ async function print(pagina: Page, nome: string) {
   if (!PRINTS) return;
   await pagina.waitForTimeout(500);
   await pagina.screenshot({ path: `${PRINTS}/${nome}.png` });
+}
+
+/** O banco guarda só o hash do token (igual a `hashToken` em `src/lib/acesso/nucleo.ts`). */
+const hashDoLink = (link: string) => createHash("sha256").update(link.split("/").pop()!).digest("hex");
+
+/** O PGlite aceita uma conexão por vez: tenta de novo até o app soltar a dele. */
+async function noBanco(fn: (sql: postgres.Sql) => Promise<unknown>) {
+  await expect(async () => {
+    const sql = postgres(URL_BANCO, { max: 1 });
+    try {
+      await fn(sql);
+    } finally {
+      await sql.end();
+    }
+  }).toPass();
 }
 
 /** Um aparelho = um contexto (cookies próprios) com o user agent dele. */
@@ -148,6 +164,38 @@ test("acesso por link de ponta a ponta: convite, aparelho novo, outra pessoa, re
   await print(b, "09-aparelho-revogado-entrar");
   await a.goto("/agenda");
   await expect(a).not.toHaveURL(/\/entrar/);
+
+  // 9b. Link que deixou de valer: o dono com aparelho válido entra; quem não é o dono vê "Link inválido".
+  const hash = hashDoLink(link);
+  await noBanco(async (sql) => {
+    await sql`update convites_pessoais set criado_por = usuario_id where token_hash = ${hash}`;
+    await sql`update membros_ministerio set status = 'pendente' where usuario_id = (select usuario_id from convites_pessoais where token_hash = ${hash})`;
+  });
+  await a.goto(link);
+  await expect(a).toHaveURL(/\/inicio/);
+  await expect(a.getByRole("heading", { name: "Link inválido" })).toHaveCount(0);
+  const novo = await aparelho(browser, UA_ANDROID);
+  await novo.goto(link);
+  await expect(novo.getByRole("heading", { name: "Link inválido" })).toBeVisible();
+  await c.goto(link);
+  await expect(c.getByRole("heading", { name: "Link inválido" })).toBeVisible();
+
+  // 9c. Link de acesso de membro que já tem aparelho, vencido e nunca usado: o dono também entra.
+  await lider.goto("/lider/equipe?aba=membros");
+  await lider.getByRole("button", { name: /Davi Gama/ }).click();
+  await lider.getByRole("button", { name: "Gerar link de acesso" }).click();
+  const linkVencido = new URL(await lider.getByLabel("Link do convite").inputValue()).pathname;
+  expect(linkVencido).toMatch(/^\/acesso\/[0-9a-f]{64}$/);
+  const hashVencido = hashDoLink(linkVencido);
+  await noBanco((sql) => sql`update convites_pessoais set expira_em = now() - interval '1 day' where token_hash = ${hashVencido}`);
+  await c.goto(linkVencido);
+  await expect(c).toHaveURL(/\/inicio/);
+  await expect(c.getByRole("heading", { name: "Link inválido" })).toHaveCount(0);
+
+  // 9d. Link revogado continua inválido, mesmo para o dono; o aparelho dele segue valendo.
+  await noBanco((sql) => sql`update convites_pessoais set revogado_em = now() where token_hash = ${hash}`);
+  await a.goto(link);
+  await expect(a.getByRole("heading", { name: "Link inválido" })).toBeVisible();
 
   // 10. Sair revoga o aparelho atual: sem o cookie, nada reabre a sessão sozinho.
   await a.goto("/perfil");
