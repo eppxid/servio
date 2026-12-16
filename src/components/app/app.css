@@ -25,6 +25,12 @@
   .modo.is-on { color: var(--primary); }
   .modo.is-on i { background: var(--primary); box-shadow: none; }
   .modo.is-on i::after { translate: 14px 0; }
+  .modo--avisos:disabled { opacity: .6; }
+  .modo--avisos { padding: 0 6px 0 10px; gap: 6px; }
+  .modo--avisos svg { width: 18px; height: 18px; }
+  .top__aviso { position: absolute; top: 100%; left: var(--gutter); right: var(--gutter); margin: 4px 0 0; z-index: 31; font-size: var(--fs-sm); box-shadow: var(--shadow); }
+  .aviso-inicio { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .aviso-inicio p { margin: 0; flex: 1 1 200px; }
 
   /* ---------- Abas no rodapé ---------- */
   .tabbar {
@@ -179,6 +185,7 @@
     .top__link { min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
     .folha__fechar { width: 44px; height: 44px; }
     .modo { height: 44px; }
+    .modo--avisos { min-width: 44px; }
     .cal__nav button { width: 44px; height: 44px; }
   }
   .folha__corpo { overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 16px; }

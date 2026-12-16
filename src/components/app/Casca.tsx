@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { Avatar } from "../Avatar";
 import { Abas } from "../abas";
+import { ChaveAvisos, TextoSobTopo } from "../ChaveAvisos";
 import { Marca } from "../Marca";
 import { ajusteDoFundo } from "./fundo-visual";
 import { definirModo } from "./modo";
@@ -44,10 +45,12 @@ export function Casca({
               </button>
             </form>
           )}
+          <ChaveAvisos />
           <Link href="/perfil" data-tour="avatar" className="top__link" aria-label="Perfil">
             <Avatar nome={nome} usuarioId={usuarioId} fotoVersao={fotoVersao} className="top__avatar" />
           </Link>
         </div>
+        <TextoSobTopo />
       </header>
     </>
   );
