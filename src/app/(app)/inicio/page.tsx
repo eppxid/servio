@@ -58,6 +58,11 @@ export default async function Inicio({
   const fotos = await versoesDeFoto(banco, proxima ? proxima.colegas.slice(0, 3).map((c) => c.usuarioId) : []);
   const link = proxima ? links.get(proxima.escalaId) : undefined;
   const musicas = proxima ? (contagens.get(proxima.escalaId) ?? 0) : 0;
+  const linkPassagens = (
+    <Link href="/passagens" className={css.linkPassagens} data-enter>
+      Passagens dos cultos
+    </Link>
+  );
   const passagens = proxima ? (contagemPassagens.get(proxima.evento.id) ?? 0) : 0;
 
   return (
@@ -97,6 +102,7 @@ export default async function Inicio({
       ))}
 
       {proxima ? (
+        <>
         <section className={css.hero} data-enter data-tour="inicio-escala" aria-label="Próxima escala">
           <div className={css.quando}>
             <div className={css.data} aria-hidden="true">
@@ -122,11 +128,9 @@ export default async function Inicio({
             ) : (
               <span className={css.pilula}>Repertório ainda vazio</span>
             )}
-            {passagens > 0 && (
-              <Link href={`/culto/${proxima.evento.id}/passagens`} className={css.pilula}>
-                Passagens · {passagens}
-              </Link>
-            )}
+            <Link href={`/culto/${proxima.evento.id}/passagens`} className={css.pilula}>
+              {passagens > 0 ? `Passagens · ${passagens}` : "Incluir passagens"}
+            </Link>
             <Link href={`/chat/${proxima.evento.id}`} className={css.pilula}>
               Chat da equipe
             </Link>
@@ -160,7 +164,10 @@ export default async function Inicio({
             jaFezCheckin={!!proxima.checkinEm}
           />
         </section>
+        {linkPassagens}
+        </>
       ) : (
+        <>
         <section className="list vazio" data-enter>
           <span className="row__ic">
             <IconeApp nome="agenda" />
@@ -176,6 +183,8 @@ export default async function Inicio({
             </Link>
           </div>
         </section>
+        {linkPassagens}
+        </>
       )}
 
       {pendentes.length > 0 && (

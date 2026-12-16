@@ -6,7 +6,7 @@ import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
 import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
-import { ErroPassagem, excluirPassagem, incluirPassagem, moverPassagem } from "@/lib/passagens/nucleo";
+import { editarPassagem, ErroPassagem, excluirPassagem, incluirPassagem, moverPassagem } from "@/lib/passagens/nucleo";
 
 const banco = () => db() as unknown as AnyDb;
 
@@ -35,6 +35,17 @@ async function executar(
 export async function incluirAcao(f: FormData) {
   await executar(f, "Passagem incluída", (a, e) =>
     incluirPassagem(banco(), a, e, {
+      categoria: texto(f, "categoria"),
+      referencia: texto(f, "referencia"),
+      versao: texto(f, "versao"),
+      observacao: texto(f, "observacao"),
+    }),
+  );
+}
+
+export async function editarAcao(f: FormData) {
+  await executar(f, "Passagem atualizada", (a, e) =>
+    editarPassagem(banco(), a, e, idSeguro(f.get("item")), {
       categoria: texto(f, "categoria"),
       referencia: texto(f, "referencia"),
       versao: texto(f, "versao"),

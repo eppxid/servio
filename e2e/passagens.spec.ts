@@ -20,13 +20,14 @@ async function entrar(browser: Browser, email: string): Promise<Page> {
 }
 
 async function incluir(pagina: Page, categoria: string, referencia: string, versao?: string) {
-  await pagina.getByLabel("Categoria").selectOption({ label: categoria });
-  await pagina.getByLabel("Referência").fill(referencia);
-  if (versao) await pagina.getByLabel("Versão").selectOption(versao);
-  await pagina.getByRole("button", { name: "Incluir", exact: true }).click();
+  const form = pagina.getByRole("region", { name: "Incluir passagem" });
+  await form.getByLabel("Categoria").selectOption({ label: categoria });
+  await form.getByLabel("Referência").fill(referencia);
+  if (versao) await form.getByLabel("Versão").selectOption(versao);
+  await form.getByRole("button", { name: "Incluir", exact: true }).click();
 }
 
-test("líder registra as passagens do culto; o escalado vê na agenda; quem não é escalado recebe 404", async ({
+test("líder registra as passagens do culto; o escalado vê na agenda; membro sem escala também inclui e edita", async ({
   browser,
 }) => {
   const inicio = new Date(Date.now() + 9 * 86_400_000);
@@ -65,12 +66,18 @@ test("líder registra as passagens do culto; o escalado vê na agenda; quem não
     }
   }).toPass({ timeout: 20_000 });
 
-  // Sem passagens, o Início do escalado não mostra o atalho.
+  // Sem passagens, o Início do escalado oferece "Incluir passagens".
   const voluntario = await entrar(browser, "vitor.passagens@e2e.local");
   await voluntario.goto("/inicio");
   const proxima = voluntario.getByRole("region", { name: "Próxima escala" });
   await expect(proxima.getByRole("heading", { name: "Culto Passagens E2E" })).toBeVisible();
-  await expect(proxima.getByRole("link", { name: /^Passagens/ })).toHaveCount(0);
+  await expect(proxima.getByRole("link", { name: "Incluir passagens" })).toBeVisible();
+  await expect(voluntario.getByRole("link", { name: "Passagens dos cultos" })).toBeVisible();
+  const semRolagem = (p: Page) => p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(await semRolagem(voluntario)).toBeLessThanOrEqual(0);
+
+  await voluntario.goto(`/agenda?dia=${diaSp(inicio)}`);
+  await expect(voluntario.getByRole("dialog").getByRole("link", { name: "Incluir passagens" })).toBeVisible();
 
   // 1.Líder: tela do culto → atalho "Passagens" → duas inclusões.
   const lider = await entrar(browser, "lia.passagens@e2e.local");
@@ -106,8 +113,23 @@ test("líder registra as passagens do culto; o escalado vê na agenda; quem não
   await expect(voluntario.getByText("Passagem removida")).toBeVisible();
   await expect(voluntario.getByText("Salmos 23", { exact: true })).toHaveCount(0);
 
-  // 3. Quem não está escalado recebe 404.
+  // 3. Membro sem escala: /passagens → culto → inclui e edita; não vê "Excluir" na de outra pessoa.
   const fora = await entrar(browser, "nara.passagens@e2e.local");
-  const resposta = await fora.goto(`/culto/${eventoId}/passagens`);
-  expect(resposta?.status()).toBe(404);
+  await fora.goto("/passagens");
+  expect(await semRolagem(fora)).toBeLessThanOrEqual(0);
+  await fora.getByRole("link", { name: /Culto Passagens E2E/ }).click();
+  await expect(fora).toHaveURL(new RegExp(`/culto/${eventoId}/passagens`));
+  await expect(fora.getByRole("button", { name: /^Excluir/ })).toHaveCount(0);
+  await incluir(fora, "Outros", "Rute 1");
+  await expect(fora.getByText("Rute 1", { exact: true })).toBeVisible();
+  await fora.getByLabel("Editar Lucas 21:1-3 (NVI)").click();
+  const aberta = fora.locator("details[open]");
+  await aberta.getByLabel("Referência").fill("Lucas 21:4");
+  expect(await semRolagem(fora)).toBeLessThanOrEqual(0);
+  await aberta.getByRole("button", { name: "Salvar" }).click();
+  await expect(fora.getByText("Passagem atualizada")).toBeVisible();
+  await expect(fora.getByText("Lucas 21:4 (NVI)", { exact: true })).toBeVisible();
+  await expect(fora.getByText("Lucas 21:1-3 (NVI)", { exact: true })).toHaveCount(0);
+  await expect(fora.getByRole("button", { name: "Excluir Rute 1" })).toBeVisible();
+  await expect(fora.getByRole("button", { name: "Excluir Lucas 21:4 (NVI)" })).toHaveCount(0);
 });

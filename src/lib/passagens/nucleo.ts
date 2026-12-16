@@ -1,10 +1,13 @@
-import { and, asc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { addDays } from "date-fns";
+import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import * as t from "@/db/schema";
 import { cultoPassagens } from "@/db/schema-passagens";
 import type { AnyDb } from "@/lib/auth-core";
 import { exigirAcessoChat } from "@/lib/chat/nucleo";
 import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 import { notificarUsuarios } from "@/lib/notificar";
+import { FUSO } from "@/lib/recorrencia";
 import { formatarReferencia, interpretarReferencia, VERSOES } from "./biblia";
 
 export class ErroPassagem extends Error {}
@@ -30,9 +33,29 @@ export interface GrupoPassagens {
 const doEvento = (ator: Ator, eventoId: number) =>
   and(eq(cultoPassagens.eventoId, eventoId), eq(cultoPassagens.igrejaId, ator.igrejaId));
 
-/** Quem acessa o chat do culto lê; devolve só as categorias que têm passagem. */
+/**
+ * Qualquer usuário da igreja do culto acessa as passagens. `lider` vem do acesso ao chat do culto
+ * (admin ou líder de escala publicada); quem não passa nele segue com `lider = false`.
+ */
+export async function acessoPassagens(db: AnyDb, ator: Ator, eventoId: number): Promise<{ lider: boolean }> {
+  const [evento] = await db
+    .select({ id: t.eventos.id })
+    .from(t.eventos)
+    .where(and(eq(t.eventos.id, eventoId), eq(t.eventos.igrejaId, ator.igrejaId)))
+    .limit(1);
+  if (!evento) throw new ErroAcesso();
+  try {
+    const { lider } = await exigirAcessoChat(db, ator, eventoId);
+    return { lider };
+  } catch (e) {
+    if (e instanceof ErroAcesso) return { lider: false };
+    throw e;
+  }
+}
+
+/** Lê as passagens do culto; devolve só as categorias que têm passagem. */
 export async function listarPassagens(db: AnyDb, ator: Ator, eventoId: number) {
-  const { lider } = await exigirAcessoChat(db, ator, eventoId);
+  const { lider } = await acessoPassagens(db, ator, eventoId);
   const linhas = await db
     .select()
     .from(cultoPassagens)
@@ -58,8 +81,8 @@ export interface DadosPassagem {
   observacao?: string;
 }
 
-export async function incluirPassagem(db: AnyDb, ator: Ator, eventoId: number, dados: DadosPassagem) {
-  await exigirAcessoChat(db, ator, eventoId);
+/** Valida e normaliza os campos de uma passagem (inclusão e edição). */
+function validarDados(dados: DadosPassagem) {
   if (!CATEGORIAS.some((c) => c.id === dados.categoria)) throw new ErroPassagem("Categoria inválida");
   const lida = interpretarReferencia(dados.referencia.slice(0, 100));
   if (!lida) throw new ErroPassagem("Não reconheci a passagem. Ex.: Lucas 21:1-3");
@@ -67,19 +90,21 @@ export async function incluirPassagem(db: AnyDb, ator: Ator, eventoId: number, d
   if (escolhida && !(VERSOES as readonly string[]).includes(escolhida)) throw new ErroPassagem("Versão inválida");
   const referencia = { ...lida, versao: escolhida ?? lida.versao };
   const observacao = dados.observacao?.trim().slice(0, MAX_OBSERVACAO) || null;
+  return { referencia, observacao };
+}
+
+const mesmaReferencia = (p: Passagem, r: { livro: string; capitulo: number; versiculos: string | null; versao: string | null }) =>
+  p.livro === r.livro && p.capitulo === r.capitulo && p.versiculos === r.versiculos && p.versao === r.versao;
+
+export async function incluirPassagem(db: AnyDb, ator: Ator, eventoId: number, dados: DadosPassagem) {
+  await acessoPassagens(db, ator, eventoId);
+  const { referencia, observacao } = validarDados(dados);
 
   await db.transaction(async (tx) => {
     await travarEvento(tx, eventoId);
     const existentes = await tx.select().from(cultoPassagens).where(doEvento(ator, eventoId));
     const daCategoria = existentes.filter((p) => p.categoria === dados.categoria);
-    const repetida = daCategoria.some(
-      (p) =>
-        p.livro === referencia.livro &&
-        p.capitulo === referencia.capitulo &&
-        p.versiculos === referencia.versiculos &&
-        p.versao === referencia.versao,
-    );
-    if (repetida) throw new ErroPassagem("Essa passagem já está na lista");
+    if (daCategoria.some((p) => mesmaReferencia(p, referencia))) throw new ErroPassagem("Essa passagem já está na lista");
     if (existentes.length >= LIMITE_PASSAGENS) {
       throw new ErroPassagem(`Limite de ${LIMITE_PASSAGENS} passagens por culto`);
     }
@@ -125,22 +150,50 @@ async function avisarEscalados(db: AnyDb, ator: Ator, eventoId: number, referenc
   }
 }
 
-/** Passagem deste culto que o ator pode excluir/mover: a própria, ou qualquer uma se for admin ou líder. */
-async function exigirGestao(db: AnyDb, ator: Ator, eventoId: number, id: number) {
-  const { lider } = await exigirAcessoChat(db, ator, eventoId);
+/** Passagem deste culto. `excluir` exige ser o autor ou líder; `mover` basta ser do culto. */
+async function exigirGestao(db: AnyDb, ator: Ator, eventoId: number, id: number, acao: "mover" | "excluir") {
+  const { lider } = await acessoPassagens(db, ator, eventoId);
   const [passagem] = await db
     .select()
     .from(cultoPassagens)
     .where(and(eq(cultoPassagens.id, id), doEvento(ator, eventoId)))
     .limit(1);
   if (!passagem) throw new ErroPassagem("Passagem não encontrada");
-  if (!lider && passagem.criadoPor !== ator.id) throw new ErroAcesso();
+  if (acao === "excluir" && !lider && passagem.criadoPor !== ator.id) throw new ErroAcesso();
   return passagem;
 }
 
 export async function excluirPassagem(db: AnyDb, ator: Ator, eventoId: number, id: number) {
-  await exigirGestao(db, ator, eventoId, id);
+  await exigirGestao(db, ator, eventoId, id, "excluir");
   await db.delete(cultoPassagens).where(and(eq(cultoPassagens.id, id), doEvento(ator, eventoId)));
+}
+
+/** Troca os dados de uma passagem. `criadoPor` e a ordem (na mesma categoria) ficam; não avisa ninguém. */
+export async function editarPassagem(db: AnyDb, ator: Ator, eventoId: number, id: number, dados: DadosPassagem) {
+  await acessoPassagens(db, ator, eventoId);
+  const { referencia, observacao } = validarDados(dados);
+  await db.transaction(async (tx) => {
+    await travarEvento(tx, eventoId);
+    const [atual] = await tx
+      .select()
+      .from(cultoPassagens)
+      .where(and(eq(cultoPassagens.id, id), doEvento(ator, eventoId)))
+      .limit(1);
+    if (!atual) throw new ErroPassagem("Passagem não encontrada");
+    const outras = (
+      await tx
+        .select()
+        .from(cultoPassagens)
+        .where(and(doEvento(ator, eventoId), eq(cultoPassagens.categoria, dados.categoria), ne(cultoPassagens.id, id)))
+    );
+    if (outras.some((p) => mesmaReferencia(p, referencia))) throw new ErroPassagem("Essa passagem já está na lista");
+    const ordem =
+      atual.categoria === dados.categoria ? atual.ordem : Math.max(0, ...outras.map((p) => p.ordem)) + 1;
+    await tx
+      .update(cultoPassagens)
+      .set({ categoria: dados.categoria, ...referencia, observacao, ordem })
+      .where(eq(cultoPassagens.id, id));
+  });
 }
 
 /** Troca a posição com a vizinha da mesma categoria. Já na ponta = nada. */
@@ -151,7 +204,7 @@ export async function moverPassagem(
   id: number,
   direcao: "subir" | "descer",
 ) {
-  const { categoria } = await exigirGestao(db, ator, eventoId, id);
+  const { categoria } = await exigirGestao(db, ator, eventoId, id, "mover");
   await db.transaction(async (tx) => {
     await travarEvento(tx, eventoId);
     const lista = await tx
@@ -177,6 +230,23 @@ export async function contarPassagensPorEvento(db: AnyDb, ator: Ator, eventoIds:
     .groupBy(cultoPassagens.eventoId);
   return new Map(linhas.map((l) => [l.eventoId, l.n]));
 }
+
+/** Cultos da igreja de hoje (00:00 em FUSO) até hoje + 14 dias, com a contagem de passagens. */
+export async function listarCultosProximos(db: AnyDb, ator: Ator, agora: Date) {
+  const hoje = formatInTimeZone(agora, FUSO, "yyyy-MM-dd");
+  const de = fromZonedTime(`${hoje}T00:00:00`, FUSO);
+  const ate = fromZonedTime(`${formatInTimeZone(addDays(de, 15), FUSO, "yyyy-MM-dd")}T00:00:00`, FUSO);
+  const cultos = await db
+    .select({ id: t.eventos.id, titulo: t.eventos.titulo, inicio: t.eventos.inicio })
+    .from(t.eventos)
+    .where(and(eq(t.eventos.igrejaId, ator.igrejaId), gte(t.eventos.inicio, de), lt(t.eventos.inicio, ate)))
+    .orderBy(asc(t.eventos.inicio), asc(t.eventos.id));
+  const contagem = await contarPassagensPorEvento(db, ator, cultos.map((c) => c.id));
+  return cultos.map((c) => ({ ...c, passagens: contagem.get(c.id) ?? 0 }));
+}
+
+/** "Nenhuma passagem" / "1 passagem" / "N passagens". */
+export const textoContagem = (n: number) => (n === 0 ? "Nenhuma passagem" : n === 1 ? "1 passagem" : `${n} passagens`);
 
 /** Texto das passagens para o WhatsApp, agrupado por categoria. */
 export function textoPassagens(evento: string, grupos: GrupoPassagens[]) {

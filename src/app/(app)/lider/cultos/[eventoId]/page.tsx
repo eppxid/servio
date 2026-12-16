@@ -4,7 +4,6 @@ import { formatInTimeZone } from "date-fns-tz";
 import { IconeApp, type NomeIcone } from "@/components/app/icones";
 import { db } from "@/db";
 import type { AnyDb } from "@/lib/auth-core";
-import { exigirAcessoChat } from "@/lib/chat/nucleo";
 import { querTodos } from "@/lib/escala/nucleo";
 import { versoesDeFoto } from "@/lib/foto/nucleo";
 import { ErroAcesso } from "@/lib/ministerios/nucleo";
@@ -92,14 +91,6 @@ export default async function Culto({
     (l) => l.musicas > 0 || meusIds.has(l.ministerioId),
   );
   const passagens = (await contarPassagensPorEvento(banco, ator, [d.evento.id])).get(d.evento.id) ?? 0;
-  // Passagens segue o acesso do chat: líder só com escala publicada. Sem acesso, o atalho levaria a um 404.
-  const vePassagens = await exigirAcessoChat(banco, ator, d.evento.id).then(
-    () => true,
-    (erro) => {
-      if (erro instanceof ErroAcesso) return false;
-      throw erro;
-    },
-  );
   const reservaCta = fixo && comVagas[0].status !== "publicada";
 
   return (
@@ -167,13 +158,11 @@ export default async function Culto({
 
       <nav aria-label="Atalhos do culto" className={s.atalhos}>
         <Atalho href={`/chat/${d.evento.id}`} icone="escalas" texto="Chat do culto" />
-        {vePassagens && (
-          <Atalho
-            href={`/culto/${d.evento.id}/passagens`}
-            icone="escalar"
-            texto={passagens > 0 ? `Passagens (${passagens})` : "Passagens"}
-          />
-        )}
+        <Atalho
+          href={`/culto/${d.evento.id}/passagens`}
+          icone="escalar"
+          texto={passagens > 0 ? `Passagens (${passagens})` : "Passagens"}
+        />
         {repertorios.map((r) => (
           <Atalho
             key={r.ministerioId}

@@ -10,9 +10,11 @@ import { ErroAcesso, type Ator } from "@/lib/ministerios/nucleo";
 import * as aviso from "@/lib/notificar";
 import {
   contarPassagensPorEvento,
+  editarPassagem,
   ErroPassagem,
   excluirPassagem,
   incluirPassagem,
+  listarCultosProximos,
   listarPassagens,
   moverPassagem,
   textoPassagens,
@@ -109,15 +111,26 @@ describe("passagens do culto", () => {
     await expect(incluir(escalado, "Rute 1", "pregacao", "XYZ")).rejects.toThrow("Versão inválida");
   });
 
-  it("quem não tem acesso ao chat do culto recebe ErroAcesso", async () => {
+  it("membro da igreja sem escala lista, inclui, edita e move; recebe lider false", async () => {
+    await incluir(escalado, "Salmos 23");
+    await incluir(foraDaEscala, "Salmos 24");
+    const r = await listarPassagens(db, foraDaEscala, eventoId);
+    expect(r.lider).toBe(false);
+    const [a] = r.grupos[0].passagens;
+    await editarPassagem(db, foraDaEscala, eventoId, a.id, { categoria: "pregacao", referencia: "Salmos 25" });
+    await moverPassagem(db, foraDaEscala, eventoId, a.id, "descer");
+    expect((await todas()).map((p) => p.capitulo).sort()).toEqual([24, 25]);
+  });
+
+  it("usuário de outra igreja recebe ErroAcesso em todas as funções", async () => {
     await incluir(escalado, "Salmos 23");
     const [{ id }] = await todas();
-    for (const a of [foraDaEscala, outraIgreja]) {
-      await expect(listarPassagens(db, a, eventoId)).rejects.toBeInstanceOf(ErroAcesso);
-      await expect(incluir(a, "Salmos 1")).rejects.toBeInstanceOf(ErroAcesso);
-      await expect(excluirPassagem(db, a, eventoId, id)).rejects.toBeInstanceOf(ErroAcesso);
-      await expect(moverPassagem(db, a, eventoId, id, "subir")).rejects.toBeInstanceOf(ErroAcesso);
-    }
+    const a = outraIgreja;
+    await expect(listarPassagens(db, a, eventoId)).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(incluir(a, "Salmos 1")).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(editarPassagem(db, a, eventoId, id, { categoria: "pregacao", referencia: "Salmos 1" })).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(excluirPassagem(db, a, eventoId, id)).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(moverPassagem(db, a, eventoId, id, "subir")).rejects.toBeInstanceOf(ErroAcesso);
   });
 
   it("categoria inválida e referência ilegível dão erro", async () => {
@@ -138,23 +151,79 @@ describe("passagens do culto", () => {
     await expect(incluir(escalado, "Salmos 31", "outros")).rejects.toThrow("Limite de 30 passagens por culto");
   });
 
-  it("voluntário não exclui nem move a de outro; autor, líder e admin excluem", async () => {
+  it("membro não autor move, mas não exclui a de outro; autor, líder e admin excluem", async () => {
     for (const n of [1, 2, 3]) await incluir(escalado, `Salmos ${n}`);
     const [a, b, c] = (await todas()).map((p) => p.id);
     await expect(excluirPassagem(db, outroEscalado, eventoId, a)).rejects.toBeInstanceOf(ErroAcesso);
-    await expect(moverPassagem(db, outroEscalado, eventoId, a, "descer")).rejects.toBeInstanceOf(ErroAcesso);
+    await expect(excluirPassagem(db, foraDaEscala, eventoId, a)).rejects.toBeInstanceOf(ErroAcesso);
+    await moverPassagem(db, outroEscalado, eventoId, a, "descer");
     await excluirPassagem(db, escalado, eventoId, a);
     await excluirPassagem(db, lider, eventoId, b);
     await excluirPassagem(db, admin, eventoId, c);
     expect(await todas()).toEqual([]);
   });
 
-  it("sem autor, só admin ou líder excluem", async () => {
-    await incluir(escalado, "Salmos 1");
-    const [{ id }] = await todas();
-    await db.update(cultoPassagens).set({ criadoPor: null }).where(eq(cultoPassagens.id, id));
-    await expect(excluirPassagem(db, escalado, eventoId, id)).rejects.toBeInstanceOf(ErroAcesso);
-    await excluirPassagem(db, lider, eventoId, id);
+  describe("editar", () => {
+    const dados = (referencia: string, categoria = "pregacao", versao?: string) => ({ categoria, referencia, versao });
+
+    it("troca a referência; a versão do campo vence a do texto; criadoPor não muda; não avisa", async () => {
+      await incluir(escalado, "Salmos 1");
+      const [{ id }] = await todas();
+      push.mockClear();
+      await editarPassagem(db, foraDaEscala, eventoId, id, { ...dados("Jo 3:16 ARA", "pregacao", "NVI"), observacao: " nota " });
+      const [p] = await todas();
+      expect(p).toMatchObject({ livro: "João", capitulo: 3, versiculos: "16", versao: "NVI", observacao: "nota", criadoPor: escalado.id });
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it("categoria nova vai para o fim; a mesma mantém a ordem", async () => {
+      await incluir(escalado, "Salmos 1");
+      await incluir(escalado, "Salmos 2");
+      await incluir(escalado, "Salmos 3", "leitura");
+      const id = async (cap: number) => (await todas()).find((p) => p.capitulo === cap)!.id;
+      await editarPassagem(db, escalado, eventoId, await id(1), dados("Salmos 10"));
+      const g = (await listarPassagens(db, admin, eventoId)).grupos;
+      expect(g[0].passagens.map((p) => p.capitulo)).toEqual([10, 2]);
+      await editarPassagem(db, escalado, eventoId, await id(10), dados("Salmos 10", "leitura"));
+      const g2 = (await listarPassagens(db, admin, eventoId)).grupos;
+      expect(g2.map((x) => x.passagens.map((p) => p.capitulo))).toEqual([[2], [3, 10]]);
+    });
+
+    it("duplicata na categoria de destino dá erro; editar para o mesmo valor não", async () => {
+      await incluir(escalado, "Salmos 1");
+      await incluir(escalado, "Salmos 2");
+      const [a] = await todas();
+      await expect(editarPassagem(db, escalado, eventoId, a.id, dados("Salmos 2"))).rejects.toThrow("Essa passagem já está na lista");
+      await editarPassagem(db, escalado, eventoId, a.id, dados("Salmos 1"));
+    });
+
+    it("passagem de outro culto dá Passagem não encontrada", async () => {
+      await incluir(escalado, "Salmos 1");
+      const [{ id }] = await todas();
+      const outro = await culto();
+      await expect(editarPassagem(db, admin, outro, id, dados("Salmos 2"))).rejects.toThrow("Passagem não encontrada");
+    });
+  });
+
+  it("lista os cultos de hoje até hoje + 14 dias com a contagem", async () => {
+    const [igrejaC] = await db.insert(schema.igrejas).values({ nome: "C" }).returning();
+    const ator = await usuario(igrejaC.id, "c@x.com");
+    // 17/12/2026 12:00 em São Paulo (UTC-3)
+    const agora = new Date("2026-12-17T15:00:00Z");
+    const evento = async (titulo: string, inicio: string) =>
+      (await db.insert(schema.eventos).values({ igrejaId: igrejaC.id, titulo, inicio: new Date(inicio) }).returning())[0].id;
+    await evento("ontem", "2026-12-17T02:59:00Z"); // 16/12 23:59
+    const hoje = await evento("hoje", "2026-12-17T03:00:00Z"); // 17/12 00:00
+    await evento("dia13", "2026-12-31T02:59:00Z"); // 30/12 23:59 = dia +13
+    await evento("limite", "2026-12-31T20:00:00Z"); // 31/12 17:00 = dia +14
+    await evento("dia15", "2027-01-01T03:00:00Z"); // 01/01 00:00 = dia +15
+    await db.insert(cultoPassagens).values({
+      igrejaId: igrejaC.id, eventoId: hoje, categoria: "outros", livro: "Salmos", capitulo: 1, versiculos: null, versao: null, ordem: 1, criadoPor: ator.id,
+    });
+    const r = await listarCultosProximos(db, ator, agora);
+    expect(r.map((c) => c.titulo)).toEqual(["hoje", "dia13", "limite"]);
+    expect(r.map((c) => c.passagens)).toEqual([1, 0, 0]);
+    expect(await listarCultosProximos(db, outraIgreja, agora)).toEqual([]);
   });
 
   it("não alcança passagem de outro culto", async () => {
