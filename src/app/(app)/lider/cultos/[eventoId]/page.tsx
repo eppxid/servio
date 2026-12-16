@@ -12,7 +12,6 @@ import { exigirUsuarioSemTroca, idSeguro } from "@/lib/ministerios/sessao";
 import { contarPassagensPorEvento } from "@/lib/passagens/nucleo";
 import { FUSO } from "@/lib/recorrencia";
 import { linksDoEvento } from "@/lib/repertorio/nucleo";
-import { EditorModelo } from "../../tipos/[recorrenciaId]/EditorModelo";
 import {
   aprovarEEscalarAcao,
   copiarVagasAcao,
@@ -24,6 +23,7 @@ import {
 import { somaVagasPorTipo } from "@/lib/vagas/nucleo";
 import { DIAS_SEMANA, dadosCulto, tiposDeCulto } from "../vagas-culto";
 import s from "./culto.module.css";
+import { AjusteDeVagas } from "./AjusteDeVagas";
 import { VagasMinisterio } from "./VagasMinisterio";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
@@ -136,45 +136,34 @@ export default async function Culto({
         )}
       </header>
 
-      {d.ministerios.map((m) =>
-        m.funcoes.length > 0 ? (
-          <div key={m.id} style={{ display: "grid", gap: 10 }}>
-            <VagasMinisterio
-              eventoId={d.evento.id}
-              quando={quando}
-              ministerio={m}
-              fotos={fotos}
-              fixo={fixo}
-              escolher={escolherPessoaAcao}
-              desfazer={desfazerRemocaoAcao}
-              aprovar={aprovarEEscalarAcao}
-              publicarCulto={publicarAcao}
-            />
-            {m.status !== "publicada" && (
-              <details>
-                <summary className="tbtn tbtn--soft">Ajustar as vagas deste culto</summary>
-                <EditorModelo
-                  alvoId={d.evento.id}
-                  legenda="neste culto"
-                  ministerio={{ id: m.id, nome: m.nome, funcoes: m.todasFuncoes }}
-                  salvar={definirVagasAcao}
-                />
-              </details>
-            )}
-          </div>
-        ) : (
-          <section key={m.id} className="list vazio">
-            <h2>{m.nome}</h2>
-            <p>Este culto não tem vagas para {m.nome}.</p>
-            <EditorModelo
-              alvoId={d.evento.id}
-              legenda="neste culto"
-              ministerio={{ id: m.id, nome: m.nome, funcoes: m.todasFuncoes }}
-              salvar={definirVagasAcao}
-            />
+      {d.ministerios.map((m) => {
+        const temVagas = m.funcoes.length > 0;
+        return (
+          <section key={m.id} className={temVagas ? undefined : "list vazio"} style={temVagas ? { display: "grid", gap: 10 } : undefined}>
+            {temVagas ? (
+              <VagasMinisterio
+                eventoId={d.evento.id}
+                quando={quando}
+                ministerio={m}
+                fotos={fotos}
+                fixo={fixo}
+                escolher={escolherPessoaAcao}
+                desfazer={desfazerRemocaoAcao}
+                aprovar={aprovarEEscalarAcao}
+                publicarCulto={publicarAcao}
+              />
+            ) : null}
+            {!temVagas || m.status !== "publicada" ? (
+              <AjusteDeVagas
+                eventoId={d.evento.id}
+                ministerio={{ id: m.id, nome: m.nome, funcoes: m.todasFuncoes }}
+                temVagas={temVagas}
+                salvar={definirVagasAcao}
+              />
+            ) : null}
           </section>
-        ),
-      )}
+        );
+      })}
 
       <nav aria-label="Atalhos do culto" className={s.atalhos}>
         <Atalho href={`/chat/${d.evento.id}`} icone="escalas" texto="Chat do culto" />
