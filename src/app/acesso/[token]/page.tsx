@@ -108,6 +108,11 @@ export default async function Acesso({
   const convite = TOKEN.test(token) ? await lerConvitePessoal(banco, token) : null;
 
   if (!convite) {
+    // Link que deixou de valer, mas o aparelho do dono continua válido: o cookie já abre a sessão em /acesso/reentrar.
+    if (TOKEN.test(token)) {
+      const cookieDono = await lerAparelhoCookie();
+      if (cookieDono && (await aparelhoEhDoDono(banco, token, cookieDono))) redirect("/acesso/reentrar");
+    }
     return (
       <Publica>
         <h1 className="title">Link inválido</h1>
